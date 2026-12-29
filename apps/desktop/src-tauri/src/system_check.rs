@@ -52,12 +52,14 @@ impl CheckedPart {
 #[serde(rename_all = "camelCase")]
 pub struct SystemCheck {
     pub parts: Vec<CheckedPart>,
-    /// `ID` and `ID_LIKE` of /etc/os-release; empty away from Linux.
+    /// `ID` and `ID_LIKE` of the system's os-release; empty away from Linux.
     pub distro: Vec<String>,
     /// The desktops named in XDG_CURRENT_DESKTOP, in lower case; empty away from Linux.
     pub desktop: Vec<String>,
     /// Raven draws without the graphics card; `None` where that is not a choice.
     pub software_drawing: Option<bool>,
+    /// Raven runs in a Flatpak, which brings GStreamer and PipeWire's tools with it.
+    pub flatpak: bool,
 }
 
 #[tauri::command]
@@ -108,7 +110,7 @@ fn run(display: String) -> SystemCheck {
 
     #[cfg(target_os = "linux")]
     let (distro, desktop, software_drawing) = (
-        crate::video_playback::distro_ids(&std::fs::read_to_string("/etc/os-release").unwrap_or_default()),
+        crate::video_playback::distro_ids(&crate::sandbox::host_os_release()),
         std::env::var("XDG_CURRENT_DESKTOP")
             .unwrap_or_default()
             .split(':')
@@ -119,7 +121,7 @@ fn run(display: String) -> SystemCheck {
     );
     #[cfg(not(target_os = "linux"))]
     let (distro, desktop, software_drawing) = (Vec::new(), Vec::new(), None);
-    SystemCheck { parts, distro, desktop, software_drawing }
+    SystemCheck { parts, distro, desktop, software_drawing, flatpak: crate::sandbox::in_flatpak() }
 }
 
 fn sound() -> CheckedPart {

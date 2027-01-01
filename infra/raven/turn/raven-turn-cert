@@ -1,0 +1,43 @@
+#!/bin/bash
+# Gets and renews the certificate of turn.rvn.bluehour.cloud. Safe to run at any time: it
+# does nothing until 30 days before the end. Run daily by raven-turn-cert.timer.
+#
+# From Let's Encrypt, which browsers and phones accept. The library Raven's desktop and
+# Android apps call with has its own, shorter list of authorities without it, so those apps
+# may not use the relay; they still fall back to 7881/tcp. ZeroSSL and Google, which are on
+# that list, refuse registrations from this server's region.
+#
+# Let's Encrypt checks the name over port 80 from addresses it does not publish, so the
+# firewall lets everyone reach port 80 for the minute that takes, then is installed again as
+# it was. The edge answers the check itself (edge-nginx.conf, turn.rvn.bluehour.cloud).
+set -euo pipefail
+name=turn.rvn.bluehour.cloud
+acme=/opt/acme.sh/acme.sh
+home=/srv/raven/turn/acme
+tls=/srv/raven/turn/tls
+
+case "${1:-}" in
+open)
+  nft insert rule inet raven_fw forward meta l4proto tcp ct original proto-dst 80 accept comment '"raven-turn-cert"'
+  exit ;;
+close)
+  /usr/local/sbin/raven-firewall-apply
+  exit ;;
+installed)
+  chmod 644 "$tls/fullchain.pem"; chmod 600 "$tls/key.pem"
+  docker exec raven-turn-1 nginx -s reload 2>/dev/null || true
+  exit ;;
+esac
+
+install -d -m 700 "$home" "$tls"
+run() { "$acme" --home "$home" --config-home "$home" "$@"; }
+# Whatever happens in between, port 80 is not left open.
+trap '/usr/local/sbin/raven-firewall-apply' EXIT
+status=0
+run --issue --server letsencrypt --domain "$name" --stateless --keylength ec-256 --days 60 \
+  --pre-hook "$0 open" --post-hook "$0 close" || status=$?
+# 2: not due yet.
+[ "$status" = 0 ] || [ "$status" = 2 ] || exit "$status"
+[ "$status" = 2 ] && [ -s "$tls/fullchain.pem" ] && exit 0
+run --install-cert --ecc --domain "$name" --fullchain-file "$tls/fullchain.pem" \
+  --key-file "$tls/key.pem" --reloadcmd "$0 installed"

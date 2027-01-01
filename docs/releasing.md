@@ -49,8 +49,8 @@ The files are served at `https://updates.rvn.bluehour.cloud`.
    This uploads the installers, checks their hashes on the Raven host, switches `latest.json`, then
    downloads everything back through the public address and compares it with what was
    built. Every Raven that is open notices within six hours, or at once with **Settings →
-   Updates → Check now**. The same switch rewrites the download page at
-   `https://updates.rvn.bluehour.cloud/` for first installs; `repoint` rewrites it too.
+   Updates → Check now**. The [website](#the-website) names
+   the new version by itself.
 
    Two optional flags publish to the outside services too, for a PC that can reach them:
 
@@ -70,8 +70,9 @@ A fresh install signs in to `https://mimir.rvn.bluehour.cloud` by default; `-Api
 ## Web app
 
 The app also runs in a browser, for iPhones: `https://updates.rvn.bluehour.cloud/app/`.
-In Safari, Share → Add to Home Screen gives it an icon and a full screen. Calls end when
-the phone locks or the app is in the background; chat is not affected. The `Web app`
+In Safari, Share → Add to Home Screen gives it an icon, a full screen and, if the person
+turns them on, notifications. On an iPhone others stop hearing you when the phone locks or
+Raven is in the background; chat is not affected. The `Web app`
 workflow publishes `Raven_X.Y.Z_web.zip` on the GitHub release; unzip it to `web\dist` and
 upload it by hand (or build it with `cd apps\desktop; bun run web:build`):
 
@@ -279,13 +280,26 @@ bun run tauri build --target aarch64-apple-darwin --bundles app,dmg   # or x86_6
 
 An Intel build needs `nasm` (`brew install nasm`) for mozjpeg's SIMD code.
 
-## The download page
+## The website
 
-`publish` also writes the download page at `https://updates.rvn.bluehour.cloud/`. It
-links the Windows installer and the AppImage on the update host, and the Linux packages,
-macOS apps and Android APK on the GitHub release, where the workflows attach them. Run
-`github` and let the workflows finish before `publish`, so those links work as soon as the
-page changes.
+`https://updates.rvn.bluehour.cloud/` says what Raven is (`/`), offers the downloads
+(`/download/`) and explains how to start (`/guide/`). It is plain HTML, CSS and a little
+JavaScript in `apps/site`, with no build step, no outside requests and no cookies. The
+download page reads the current version from `latest.json`, so a release needs no change to
+it. It links the Windows installer and the AppImage on the update host, and the Linux
+packages, macOS apps and Android APK on the GitHub release. Run `github` and let the
+workflows finish before `publish`, so those links work as soon as the version changes.
+
+To put a change online, upload the folder:
+
+```powershell
+ssh raven "rm -rf /srv/raven/releases/site.new"
+scp -r apps\site raven:/srv/raven/releases/site.new
+ssh raven "cd /srv/raven/releases && rm -rf site && mv site.new site"
+```
+
+`release.ps1` still writes its older one-page download list to `releases/index.html`. It is
+not shown at `/` any more.
 
 ## Android builds
 
@@ -545,6 +559,30 @@ certificate in `/srv/raven/tls/`, the `ssl_certificate` lines and a `listen 443 
 server, the `443:443/tcp` port and the `tls` volume, then the origin protocol set to HTTPS
 in the ArvanCloud panel. The steps are at the top of `edge-nginx.conf`. Port 80 can be
 closed to the named hosts once traffic arrives on 443.
+
+### Calls on networks that block UDP
+
+Calls use UDP 50002 and fall back to TCP 7881. For networks that allow nothing but
+web traffic there is a relay on port 443, `turn.rvn.bluehour.cloud`. That name points
+straight at the host, not through the CDN, which only carries web traffic. The `turn`
+container (`infra/raven/turn/nginx.conf`) takes off the TLS and hands the connection to
+LiveKit's own relay, which is on when `LIVEKIT_TURN_ENABLED=true` and
+`LIVEKIT_TURN_DOMAIN=turn.rvn.bluehour.cloud` are in `.env`. Changing them restarts LiveKit
+and ends running calls.
+
+`raven-turn-cert` gets and renews the certificate from Let's Encrypt (`raven-turn-cert.timer`,
+daily; `acme.sh` in `/opt/acme.sh`). Browsers and iPhones accept it. The library the desktop
+and Android apps call with has a shorter list of authorities without Let's Encrypt, so those
+apps may not be able to use the relay; they keep TCP 7881.
+
+Install or update these with:
+
+```bash
+install -m 755 turn/raven-turn-cert /usr/local/sbin/
+install -m 644 turn/raven-turn-cert.service turn/raven-turn-cert.timer /etc/systemd/system/
+install -m 644 turn/nginx.conf /srv/raven/turn/nginx.conf
+systemctl daemon-reload && systemctl enable --now raven-turn-cert.timer
+```
 
 ### Deploying the API and these services
 

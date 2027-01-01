@@ -1,0 +1,9 @@
+[Unit]
+Description=Renew the certificate of Raven's call relay
+Wants=network-online.target
+After=network-online.target docker.service
+OnFailure=raven-alert@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/raven-turn-cert

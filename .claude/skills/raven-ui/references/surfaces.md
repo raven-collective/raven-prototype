@@ -116,6 +116,10 @@ Unread has one rule: a neutral **count** on the conversation's own row (`UnreadC
 light pill), and a plain **dot** where something only points towards it (the rail, the
 Windows taskbar icon). Counts stop at "99+". Neither uses `live` or a red.
 
+On a phone (`MobileNativeShell.tsx`) the four main pages have a bottom bar: one capsule that floats
+over the list, which scrolls on beneath it, with a marker that slides to the page you are on. In a
+call it stands under the call's controls instead.
+
 The phone app still lists people with `SidebarFriendsAndGroups` (`SidebarChat.tsx`).
 
 ### Go to — `shells/ravenv1/SidebarGoTo.tsx`

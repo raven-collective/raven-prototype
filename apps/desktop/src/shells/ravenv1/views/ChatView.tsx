@@ -672,7 +672,7 @@ function OpenConversation({
             <Composer
               conversationId={id}
               active={active}
-              brief={beside}
+              brief={beside || window.innerWidth < 560}
               name={summary.kind === "saved" ? "yourself" : name}
               replyingTo={replyingTo}
               editing={editing}

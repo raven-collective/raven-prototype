@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { onBackButtonPress } from "@tauri-apps/api/app";
-import { ChevronLeft, ChevronUp, Hand, Headphones, HeadphoneOff, Home, LayoutGrid, Loader2, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Search, Settings, SlidersHorizontal, Video, VideoOff } from "lucide-react";
+import { type LucideIcon, ChevronLeft, ChevronUp, Hand, Headphones, HeadphoneOff, Home, LayoutGrid, Loader2, Mic, MicOff, MonitorUp, PhoneOff, Search, Settings, SlidersHorizontal, Users, Video, VideoOff } from "lucide-react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ScreenSharePickerDialog } from "@/components/nest/VideoPickers";
 import { Button } from "@/components/ui/button";
@@ -151,8 +151,10 @@ function SignedInApp({ data, media, entry, chat, updater, notice }: SignedInAppP
   const serverName = data.serverProperties.name || "Raven";
   const inCall = media.activeNestId != null || entry.enteringNestId != null;
   const tab = isTab(view);
+  // Over the list, which scrolls on beneath it. In a call it stands under the call's controls.
+  const floating = tab && !inCall;
   return (
-    <div className="ravenv1-scope flex h-[var(--app-height,100dvh)] flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] text-foreground">
+    <div className="ravenv1-scope raven-phone relative flex h-[var(--app-height,100dvh)] flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] text-foreground">
       <header className="flex h-12 shrink-0 items-center gap-1 pl-2 pr-1.5">
         {tab ? (
           <span className="min-w-0 flex-1 truncate pl-2 text-body font-semibold">{serverName}</span>
@@ -169,15 +171,15 @@ function SignedInApp({ data, media, entry, chat, updater, notice }: SignedInAppP
       </header>
       {tab ? notice : null}
       <MediaErrorBanner media={media} />
-      <main className={cn("min-h-0 flex-1 px-1.5", !tab && !inCall && "pb-[max(0.375rem,env(safe-area-inset-bottom))]")}>
-        <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-card bg-card">
+      <main className={cn("min-h-0 flex-1", !floating && "px-1.5", !tab && !inCall && "pb-[max(0.375rem,env(safe-area-inset-bottom))]")}>
+        <div className={cn("flex h-full min-w-0 flex-col overflow-hidden bg-card", floating ? "raven-under-tabs rounded-t-card" : "rounded-card")}>
           <ErrorBoundary name={`view ${view.kind}`} resetKey={view} fallback={(retry) => <RegionFallback onRetry={retry} />}>
             <PhoneView view={view} place={place} data={data} media={media} entry={entry} chat={chat} updater={updater} onNavigate={navigation.navigate} onBack={navigation.goBack} />
           </ErrorBoundary>
         </div>
       </main>
       {inCall ? <CallControls data={data} media={media} entry={entry} view={view} onNavigate={navigation.navigate} last={!tab} /> : null}
-      {tab ? <Tabs view={view} data={data} chat={chat} onNavigate={navigation.navigate} /> : null}
+      {tab ? <Tabs view={view} data={data} chat={chat} floating={floating} onNavigate={navigation.navigate} /> : null}
       <SidebarGoTo data={data} media={media} entry={entry} chat={chat} view={place} onNavigate={navigation.navigate} />
       <RoomKnockToasts data={data} media={media} />
       <RoomSettingsHost data={data} media={media} chat={chat} view={place} onNavigate={navigation.navigate} />
@@ -258,38 +260,58 @@ function SideList({ lens, data, media, entry, chat, onNavigate }: Omit<SignedInA
   );
 }
 
-function Tabs({ view, data, chat, onNavigate }: { view: MobileView; data: RavenShellData; chat: SignedInAppProps["chat"]; onNavigate: (view: MobileView) => void }) {
+/** The phone's main navigation: one capsule, and a marker that slides to the page you are on. */
+function Tabs({ view, data, chat, floating, onNavigate }: { view: MobileView; data: RavenShellData; chat: SignedInAppProps["chat"]; floating: boolean; onNavigate: (view: MobileView) => void }) {
   const state = useChatState(chat);
   const conversations = state ? Object.values(state.conversations).map((conversation) => conversation.summary) : [];
   const waiting = peopleWaiting(data.pending, conversations);
   const newRooms = roomsWithNew(conversations, new Set(data.trees.map((tree) => tree.id)));
-  const tabs: Array<{ kind: "home" | "places" | "messages" | "settings"; label: string; icon: ReactNode; isNew?: string }> = [
-    { kind: "home", label: "Home", icon: <Home /> },
-    { kind: "places", label: data.labels.treePlural, icon: <LayoutGrid />, isNew: newRooms > 0 ? "New messages in rooms" : undefined },
-    { kind: "messages", label: "People", icon: <MessageSquare />, isNew: waiting.length > 0 ? "Waiting for you" : undefined },
-    { kind: "settings", label: "Settings", icon: <Settings /> },
+  const tabs: Array<{ kind: "home" | "places" | "messages" | "settings"; label: string; icon: LucideIcon; isNew?: string }> = [
+    { kind: "home", label: "Home", icon: Home },
+    { kind: "places", label: data.labels.treePlural, icon: LayoutGrid, isNew: newRooms > 0 ? "New messages in rooms" : undefined },
+    { kind: "messages", label: "People", icon: Users, isNew: waiting.length > 0 ? "Waiting for you" : undefined },
+    { kind: "settings", label: "Settings", icon: Settings },
   ];
+  const at = tabs.findIndex((item) => item.kind === view.kind);
   return (
-    <nav className="grid shrink-0 grid-cols-4 gap-1 px-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1" aria-label="Main navigation">
-      {tabs.map((item) => (
-        <button
-          key={item.kind}
-          type="button"
-          aria-current={view.kind === item.kind ? "page" : undefined}
-          onClick={() => onNavigate({ kind: item.kind })}
-          className={cn(
-            "flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-control text-caption transition-colors [&_svg]:h-5 [&_svg]:w-5",
-            view.kind === item.kind ? "bg-secondary font-medium text-foreground" : "text-muted-foreground",
-          )}
-        >
-          <span className="relative">
-            {item.icon}
-            {item.isNew ? <span className="absolute -right-1.5 -top-0.5 h-2 w-2 rounded-full bg-foreground" role="img" aria-label={item.isNew} /> : null}
-          </span>
-          <span className="max-w-full truncate px-1">{item.label}</span>
-        </button>
-      ))}
-    </nav>
+    <div
+      className={cn(
+        "flex shrink-0 justify-center px-4 pb-[max(0.625rem,calc(env(safe-area-inset-bottom)+0.25rem))]",
+        floating ? "pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-card via-card/80 to-transparent pt-8" : "pt-1.5",
+      )}
+    >
+      <nav
+        className="pointer-events-auto relative grid h-[3.75rem] w-full max-w-sm grid-cols-4 rounded-full bg-popover/80 p-1 shadow-raised backdrop-blur-xl"
+        aria-label="Main navigation"
+      >
+        <span
+          aria-hidden
+          className="absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/4)] rounded-full bg-foreground/10 transition-transform duration-200 ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none"
+          style={{ transform: `translateX(${at * 100}%)` }}
+        />
+        {tabs.map(({ kind, label, icon: Icon, isNew }) => {
+          const here = view.kind === kind;
+          return (
+            <button
+              key={kind}
+              type="button"
+              aria-current={here ? "page" : undefined}
+              onClick={() => onNavigate({ kind })}
+              className={cn(
+                "relative flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-full text-caption font-medium transition-colors",
+                here ? "text-foreground" : "text-muted-foreground active:text-foreground",
+              )}
+            >
+              <span className="relative">
+                <Icon className={cn("h-[1.375rem] w-[1.375rem] transition-[fill] duration-200", here ? "fill-foreground/20" : "fill-transparent")} strokeWidth={here ? 2 : 1.75} />
+                {isNew ? <span className="absolute -right-1 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-popover bg-foreground" role="img" aria-label={isNew} /> : null}
+              </span>
+              <span className="max-w-full truncate px-1.5">{label}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
   );
 }
 

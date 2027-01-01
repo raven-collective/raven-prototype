@@ -561,6 +561,14 @@ textarea {
   --chat-gutter: 14px;
   --chat-bubble: 94%;
 }
+/* So does a phone. */
+.raven-phone {
+  --chat-gutter: 12px;
+}
+/* The phone's bottom bar floats over these lists; their end can still be scrolled clear of it. */
+.raven-under-tabs .overflow-y-auto {
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+}
 /* There is no room beside a message, so its buttons float at its far top corner. */
 .raven-call-chat .raven-message-actions {
   position: absolute;

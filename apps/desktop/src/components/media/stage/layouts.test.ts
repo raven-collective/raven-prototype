@@ -137,6 +137,26 @@ describe("a shared picture", () => {
     }
   });
 
+  test("in a wide space the faces stand at the side, and the picture keeps the height", () => {
+    for (const count of COUNTS) {
+      const layout = layoutStage({ people: crowd(count), width: 1600, height: 640, view: "drops", hasScreen: true, screenAspect: 16 / 9 });
+      const places = pictures(layout);
+      expect(layout.screen!.height).toBe(640);
+      expect(touching(places, 1)).toBe(false);
+      for (const place of places) {
+        expect(place.x - place.r).toBeGreaterThanOrEqual(layout.screen!.width);
+        expect(place.x + place.r).toBeLessThanOrEqual(1600);
+        expect(place.y - place.r).toBeGreaterThanOrEqual(0);
+        expect((nameRect(place)?.y ?? 0) + 18).toBeLessThanOrEqual(640);
+      }
+    }
+  });
+
+  test("an upright phone screen shared in a wide space also gets the whole height", () => {
+    const layout = layoutStage({ people: crowd(4), width: 900, height: 600, view: "table", hasScreen: true, screenAspect: 9 / 19 });
+    expect(layout.screen!.height).toBe(600);
+  });
+
   test("the picture keeps its shape", () => {
     expect(fitPicture({ x: 0, y: 0, width: 1000, height: 400 }, 2)).toEqual({ x: 100, y: 0, width: 800, height: 400 });
     expect(fitPicture({ x: 0, y: 0, width: 160, height: 400 }, Number.NaN)).toEqual({ x: 0, y: 155, width: 160, height: 90 });

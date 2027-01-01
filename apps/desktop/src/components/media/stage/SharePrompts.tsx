@@ -1,4 +1,4 @@
-import { MonitorPause, MonitorUp, Video } from "lucide-react";
+import { MonitorPause, MonitorUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -22,7 +22,7 @@ function Prompt({ icon, text, detail, children }: { icon: React.ReactNode; text:
 const icon = (share: StageTile) => (share.sharePaused ? <MonitorPause /> : <MonitorUp />);
 
 /** What is shared, and Watch. Nothing is downloaded until you choose it. */
-export function SharePrompts({ shares, onStage, inWindow, onWatch, onStopWatching, onPreview, onStopSharing, onShow, onBringBack, onCloseCamera, className }: {
+export function SharePrompts({ shares, onStage, inWindow, onWatch, onStopWatching, onPreview, onStopSharing, onShow, onBringBack, className }: {
   shares: readonly StageTile[];
   /** The share or camera that has the stage. */
   onStage: StageTile | null;
@@ -34,22 +34,17 @@ export function SharePrompts({ shares, onStage, inWindow, onWatch, onStopWatchin
   /** Give the stage back to a share you already watch. */
   onShow: (share: StageTile) => void;
   onBringBack: (share: StageTile) => void;
-  onCloseCamera: () => void;
   className?: string;
 }) {
   const own = shares.find((share) => share.isLocal);
   const others = shares.filter((share) => !share.isLocal);
   const watching = onStage?.source === "screenshare" && !onStage.isLocal ? onStage : null;
   // While you watch one, the others are switched to from the row of faces.
-  const listed = others.filter((share) => share.receiving || !watching);
-  if (!own && !listed.length && onStage?.source !== "camera") return null;
+  // The one on the stage carries its own controls, so its height goes to the picture.
+  const listed = others.filter((share) => (share.receiving || !watching) && (share !== onStage || inWindow(share)));
+  if (!own && !listed.length) return null;
   return (
     <div className={cn("flex min-w-0 flex-wrap justify-center gap-2", className)} aria-label="Shared screens" role="group">
-      {onStage?.source === "camera" ? (
-        <Prompt icon={<Video />} text={onStage.isLocal ? "Your camera" : `${onStage.displayName}’s camera`}>
-          <Button variant="ghost" size="sm" onClick={onCloseCamera}>Close</Button>
-        </Prompt>
-      ) : null}
       {listed.map((share) => {
         const name = share.displayName;
         const paused = share.sharePaused ? "Paused: they minimized the app." : undefined;
@@ -67,7 +62,7 @@ export function SharePrompts({ shares, onStage, inWindow, onWatch, onStopWatchin
         return (
           <Prompt key={share.key} icon={icon(share)} text={`${name}’s screen`} detail={window ? "In picture in picture" : paused}>
             <WatcherStack watchers={share.shareWatchers} />
-            {window ? <Button variant="ghost" size="sm" onClick={() => onBringBack(share)}>Bring back</Button> : share !== onStage ? <Button variant="ghost" size="sm" onClick={() => onShow(share)}>Show</Button> : null}
+            {window ? <Button variant="ghost" size="sm" onClick={() => onBringBack(share)}>Bring back</Button> : <Button variant="ghost" size="sm" onClick={() => onShow(share)}>Show</Button>}
             <Button variant="ghost" size="sm" aria-label={`Stop watching ${name}’s screen`} onClick={() => onStopWatching(share)}>Stop watching</Button>
           </Prompt>
         );

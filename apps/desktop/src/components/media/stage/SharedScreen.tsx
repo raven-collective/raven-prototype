@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Activity, EyeOff, Loader2, Maximize2, Minimize2, MonitorPause, PictureInPicture2, X } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { VideoPresentationProfile } from "@/lib/video";
+import { isWeb } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { StreamInfo } from "../StreamInfo";
 import { sharePausedText } from "../stageState";
@@ -13,11 +14,13 @@ import type { StageTile } from "./stageTypes";
  * The picture that takes the stage: a screen you chose to watch, a preview of your own, or
  * a camera opened large. Its frame is exactly the picture's shape, so there are no bars.
  */
-export function SharedScreen({ tile, area, reconnecting, presentationProfile, onClose, onPictureInPicture }: {
+export function SharedScreen({ tile, area, reconnecting, presentationProfile, onAspect, onClose, onPictureInPicture }: {
   tile: StageTile;
   area: Rect;
   reconnecting: boolean;
   presentationProfile: VideoPresentationProfile;
+  /** The picture's shape, once it is known or changes. */
+  onAspect: (aspect: number) => void;
   /** Stop watching a share, hide your own preview, or put a camera back in its face. */
   onClose: () => void;
   /** Absent for your own screen, which would only film itself. */
@@ -47,6 +50,8 @@ export function SharedScreen({ tile, area, reconnecting, presentationProfile, on
   const loading = playing && shownStream !== tile.streamUrl && !waiting;
   const paused = isShare && tile.sharePaused ? sharePausedText(tile) : null;
   const canFullscreen = document.fullscreenEnabled;
+  // iPhone lets only a video fill the screen, in its own player.
+  const videoFullscreen = isWeb && !canFullscreen && "webkitEnterFullscreen" in HTMLVideoElement.prototype;
   const frame = fitPicture(area, aspect);
   const message = playing
     ? loading ? { title: `Loading ${isShare ? "the screen" : "the camera"}…`, detail: "The picture takes a few seconds to arrive", spins: true } : null
@@ -69,7 +74,10 @@ export function SharedScreen({ tile, area, reconnecting, presentationProfile, on
       {playing ? (
         <VideoSurface
           src={tile.streamUrl!}
-          onFrameSize={(width, height) => setAspect(width / height)}
+          onFrameSize={(width, height) => {
+            setAspect(width / height);
+            onAspect(width / height);
+          }}
           onFirstFrame={() => {
             setWaiting(false);
             setShownStream(tile.streamUrl ?? null);
@@ -96,14 +104,15 @@ export function SharedScreen({ tile, area, reconnecting, presentationProfile, on
         </div>
       ) : null}
 
+      <div className="pointer-events-none absolute left-2 top-2 max-w-[45%] truncate rounded-control bg-black/65 px-2 py-1 text-caption font-medium text-white opacity-0 backdrop-blur-md transition-opacity [@media(hover:none)]:bottom-2 [@media(hover:none)]:top-auto [@media(hover:none)]:opacity-100 group-focus-within/screen:opacity-100 group-hover/screen:opacity-100">{label}</div>
       <div
         className={cn(
-          "absolute right-2 top-2 flex items-center gap-0.5 rounded-control bg-black/65 p-0.5 opacity-0 backdrop-blur-md transition-opacity focus-within:opacity-100 group-hover/screen:opacity-100",
+          "absolute right-2 top-2 flex items-center gap-0.5 rounded-control bg-black/65 p-0.5 opacity-0 backdrop-blur-md transition-opacity focus-within:opacity-100 [@media(hover:none)]:opacity-100 group-hover/screen:opacity-100",
           infoOpen && "opacity-100",
         )}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        <button type="button" aria-label={isShare && !tile.isLocal ? `Stop watching ${label}` : closeLabel} onClick={onClose} className={cn(ACTION, "w-auto gap-1.5 px-2 text-caption font-medium")}>
+        <button type="button" aria-label={isShare && !tile.isLocal ? `Stop watching ${label}` : closeLabel} onClick={onClose} className={cn(ACTION, "w-auto gap-1.5 px-2 [@media(hover:none)]:w-auto text-caption font-medium")}>
           {isShare ? <EyeOff /> : <X />}
           {closeLabel}
         </button>
@@ -119,12 +128,13 @@ export function SharedScreen({ tile, area, reconnecting, presentationProfile, on
           </Popover>
         ) : null}
         {canFullscreen ? <Action label={fullscreen ? "Exit full screen" : "Full screen"} onClick={toggleFullscreen}>{fullscreen ? <Minimize2 /> : <Maximize2 />}</Action> : null}
+        {videoFullscreen && playing ? <Action label="Full screen" onClick={() => (rootRef.current?.querySelector("video") as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null)?.webkitEnterFullscreen?.()}><Maximize2 /></Action> : null}
       </div>
     </div>
   );
 }
 
-const ACTION = "flex h-7 w-7 items-center justify-center rounded-chip text-white/90 transition-colors hover:bg-white/15 hover:text-white [&>svg]:h-4 [&>svg]:w-4";
+const ACTION = "flex h-7 w-7 [@media(hover:none)]:h-9 [@media(hover:none)]:w-9 items-center justify-center rounded-chip text-white/90 transition-colors hover:bg-white/15 hover:text-white [&>svg]:h-4 [&>svg]:w-4";
 
 function Action({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactElement }) {
   return <button type="button" className={ACTION} aria-label={label} title={label} onClick={onClick}>{children}</button>;

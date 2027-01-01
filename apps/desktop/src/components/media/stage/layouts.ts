@@ -5,7 +5,7 @@
  * Every place is a whole number of pixels, so edges that should line up do.
  */
 export type CallView = "drops" | "table" | "close" | "voices";
-/** What the stage is drawing: the chosen view, or the row of faces under a shared picture. */
+/** What the stage is drawing: the chosen view, or the faces beside a shared picture. */
 export type StageMode = CallView | "rail";
 
 export interface StagePerson {
@@ -75,6 +75,8 @@ export function layoutStage(input: {
   view: CallView;
   /** A shared screen or a camera opened large: it takes the stage, whichever view was chosen. */
   hasScreen?: boolean;
+  /** The shared picture's width over its height. Faces go where they cost it the least. */
+  screenAspect?: number;
   /** Close-up: who is large, and who holds which small place (`closeUpSlots`). */
   focus?: string | null;
   slots?: readonly string[];
@@ -84,7 +86,7 @@ export function layoutStage(input: {
   const width = Math.max(1, Math.floor(input.width));
   const height = Math.max(1, Math.floor(input.height));
   const { people } = input;
-  if (input.hasScreen) return layoutRail(people, width, height);
+  if (input.hasScreen) return layoutBesideScreen(people, width, height, input.screenAspect ?? 16 / 9);
   switch (input.view) {
     case "table":
       return layoutTable(people, width, height);
@@ -445,6 +447,57 @@ function layoutVoices(people: readonly StagePerson[], fullWidth: number, height:
 }
 
 // ---------- A shared picture ----------
+
+/** How much larger the picture has to get before the faces move from under it to its side. */
+const SIDE_GAIN = 1.04;
+const SCREEN_GAP = 12;
+
+/**
+ * The picture comes first: the faces stand under it in a tall space, where it is as wide as it
+ * can be anyway, and in a column at its side in a wide one, where a row would take its height.
+ */
+function layoutBesideScreen(people: readonly StagePerson[], width: number, height: number, aspect: number): StageLayout {
+  const below = layoutRail(people, width, height);
+  const beside = layoutColumn(people, width, height);
+  const area = (layout: StageLayout) => {
+    const picture = fitPicture(layout.screen!, aspect);
+    return picture.width * picture.height;
+  };
+  return area(beside) > area(below) * SIDE_GAIN ? beside : below;
+}
+
+function layoutColumn(people: readonly StagePerson[], width: number, height: number): StageLayout {
+  const count = Math.max(1, people.length);
+  const pitchOf = (r: number, named: boolean) => r * 2 + (named ? NAME_GAP + NAME_LINE : 0) + 8;
+  // The largest faces that fit one under another; then without names; then in more columns.
+  let r = MAX_FACE_IN_ROW;
+  let named = true;
+  while (r > 20 && count * pitchOf(r, true) > height) r -= 1;
+  if (count * pitchOf(r, true) > height) {
+    named = false;
+    while (r > MIN_FACE_IN_ROW && count * pitchOf(r, false) > height) r -= 1;
+  }
+  const pitch = pitchOf(r, named);
+  const perColumn = Math.max(1, Math.min(count, Math.floor(height / pitch)));
+  const columns = Math.ceil(count / perColumn);
+  const slot = named ? r * 2 + 20 : r * 2 + 8;
+  const left = width - columns * slot;
+  const places = new Map<string, Place>();
+  people.forEach((person, index) => {
+    const column = Math.floor(index / perColumn);
+    const inColumn = Math.min(perColumn, count - column * perColumn);
+    places.set(person.key, {
+      x: left + column * slot + Math.round(slot / 2),
+      y: Math.round((height - inColumn * pitch + 8) / 2) + (index % perColumn) * pitch + r,
+      r,
+      round: 1,
+      label: named ? "below" : "none",
+      nameWidth: slot - 4,
+      compact: true,
+    });
+  });
+  return { mode: "rail", width, height, places, screen: { x: 0, y: 0, width: Math.max(1, left - SCREEN_GAP), height } };
+}
 
 function layoutRail(people: readonly StagePerson[], width: number, height: number): StageLayout {
   const count = Math.max(1, people.length);

@@ -35,9 +35,6 @@ import { RoomFace } from "./RoomFace";
 import { RoomMenu } from "./RoomMenu";
 import { nestPeople, nestView } from "./shared";
 
-/** Two columns of categories once each can be this wide. */
-const TWO_COLUMNS_FROM = 560;
-
 /** Every row ends in a slot this wide for its "…", so counts and buttons share an edge. */
 const MENU_SLOT = "flex w-7 shrink-0 justify-end";
 /** A row's "…": there on the pointer or the keyboard, and where there is no pointer to hover with. */
@@ -55,23 +52,8 @@ function liveRoom(nest: Nest | LauncherNest, data: RavenShellData): LiveRoom | n
 }
 
 /**
- * Categories side by side in the owner's order: each goes to the shorter column, so both
- * are read left to right and neither runs far past the other. A live room is taller.
- */
-export function splitColumns<T>(sections: T[], weight: (section: T) => number): [T[], T[]] {
-  const columns: [T[], T[]] = [[], []];
-  const heights = [0, 0];
-  for (const section of sections) {
-    const shorter = heights[0] <= heights[1] ? 0 : 1;
-    columns[shorter].push(section);
-    heights[shorter] += weight(section);
-  }
-  return columns;
-}
-
-/**
- * A space's rooms, each once, in the categories and the order its owners gave them. A live
- * voice room is lit where it stands and shows who is inside. Owners and moderators can
+ * A space's rooms, each once, in one column. Rooms with people in them come first, lit, with
+ * who is inside; the others follow in the categories and the order the owners gave them. Owners and moderators can
  * switch to arranging, where rows are dragged (or moved with the keyboard) and categories
  * are moved as a block.
  */
@@ -82,7 +64,6 @@ export function TreeNestsSection({
   chat,
   canManage,
   rooms,
-  width,
   arranging,
   onArrangingChange,
   onNavigate,
@@ -94,8 +75,6 @@ export function TreeNestsSection({
   chat: ChatStore | null;
   canManage: boolean;
   rooms: RoomJoin;
-  /** How wide the list is drawn, which decides its columns. */
-  width: number;
   arranging: boolean;
   onArrangingChange: (arranging: boolean) => void;
   onNavigate: (view: RavenView) => void;
@@ -147,8 +126,16 @@ export function TreeNestsSection({
   );
 
   const hasCategories = sections.some((section) => section.category);
-  const shown = sections.filter((section) => section.items.length > 0 || (section.category && canManage));
-  if (!shown.length) return null;
+  const isLive = (ref: NestRef) => {
+    const nest = ref.kind === "voice" ? voiceById.get(ref.id) : undefined;
+    return Boolean(nest && liveRoom(nest, data));
+  };
+  const live = sections.flatMap((section) => section.items.filter(isLive));
+  // A category whose only rooms are live has nothing left to list.
+  const shown = sections
+    .filter((section) => section.items.some((ref) => !isLive(ref)) || (section.category && canManage && !section.items.length))
+    .map((section) => ({ ...section, items: section.items.filter((ref) => !isLive(ref)) }));
+  if (!shown.length && !live.length) return null;
 
   const row = (ref: NestRef) => {
     if (ref.kind === "text") {
@@ -158,7 +145,7 @@ export function TreeNestsSection({
         <TextRow
           key={`text:${ref.id}`}
           room={room}
-          line={captions.get(ref.id) || previewLine(room, data.user?.id ?? "", resolver) || "No messages yet"}
+          line={captions.get(ref.id) || previewLine(room, data.user?.id ?? "", resolver) || null}
           meta={metaOf(ref)}
           settingsLabel={canManage ? `${data.labels.nestSingular} settings` : undefined}
           onOpen={() => onNavigate({ kind: "chat", id: ref.id })}
@@ -177,16 +164,16 @@ export function TreeNestsSection({
       meta: metaOf(ref),
       onNavigate,
     };
-    const live = liveRoom(nest, data);
-    return live ? <LiveRow key={`voice:${ref.id}`} {...props} count={live.count} media={media} /> : <VoiceRow key={`voice:${ref.id}`} {...props} />;
+    const room = liveRoom(nest, data);
+    return room ? <LiveRow key={`voice:${ref.id}`} {...props} count={room.count} media={media} /> : <VoiceRow key={`voice:${ref.id}`} {...props} />;
   };
 
   const card = (section: LayoutSection) => {
     const title = section.category?.name ?? (hasCategories ? null : nestPlural);
     return (
-      <section key={section.category?.id ?? "top"} data-rv="category" aria-label={section.category?.name ?? nestPlural} className="rounded-panel bg-secondary/50 px-2 pb-2 pt-2">
+      <section key={section.category?.id ?? "top"} data-rv="category" aria-label={section.category?.name ?? nestPlural} className="group/category">
         {title ? (
-          <div className="flex h-8 items-center gap-2 px-2.5">
+          <div className="flex h-9 items-center gap-2 px-2.5">
             <h2 className="min-w-0 flex-1 text-body font-semibold">
               <bdi dir="auto" className="block truncate text-left">{title}</bdi>
             </h2>
@@ -194,7 +181,7 @@ export function TreeNestsSection({
               <span className={MENU_SLOT}>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button type="button" aria-label={`More for ${section.category.name}`} className="flex h-7 w-7 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+                    <button type="button" aria-label={`More for ${section.category.name}`} className="flex h-7 w-7 items-center justify-center rounded-control text-muted-foreground opacity-0 transition-[color,background-color,opacity] hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/category:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100">
                       <MoreHorizontal className="h-4 w-4" />
                     </button>
                   </DropdownMenuTrigger>
@@ -214,7 +201,7 @@ export function TreeNestsSection({
           </div>
         ) : null}
         {section.items.length ? (
-          <div className="space-y-px">{section.items.map(row)}</div>
+          <div className="space-y-px rounded-panel bg-secondary/50 p-1.5">{section.items.map(row)}</div>
         ) : !state?.listLoaded ? null : (
           <p className="px-2.5 py-2 text-small text-muted-foreground">Nothing here yet. Use Arrange to move something in.</p>
         )}
@@ -222,23 +209,11 @@ export function TreeNestsSection({
     );
   };
 
-  const two = width >= TWO_COLUMNS_FROM && shown.length > 1;
-  const columns = two
-    ? splitColumns(shown, (section) =>
-        section.items.reduce((sum, ref) => {
-          const nest = ref.kind === "voice" ? voiceById.get(ref.id) : undefined;
-          const live = nest ? liveRoom(nest, data) : null;
-          return sum + (live ? 1.5 + Math.ceil(live.count / 4) * 1.6 : 1);
-        }, 0.8),
-      )
-    : [shown];
-
   return (
     <>
-      <div className={cn("grid items-start gap-3", two ? "grid-cols-2" : "grid-cols-1")}>
-        {columns.map((column, index) => (
-          <div key={index} className="min-w-0 space-y-3">{column.map(card)}</div>
-        ))}
+      <div className="min-w-0 space-y-5">
+        {live.length ? <div className="space-y-2">{live.map(row)}</div> : null}
+        {shown.map(card)}
       </div>
 
       <RenameDialog
@@ -295,7 +270,8 @@ function QuietRow({
   label: string;
   kind: "voice" | "text";
   name: string;
-  line: string;
+  /** What there is to say about it. Without it the name stands alone. */
+  line: string | null;
   meta: ReactNode;
   strong?: boolean;
   end?: ReactNode;
@@ -304,7 +280,7 @@ function QuietRow({
   onContextMenu?: (event: React.MouseEvent) => void;
 }) {
   return (
-    <div data-rv="room-row" onContextMenu={onContextMenu} className="group/row relative flex h-[50px] items-center gap-3 rounded-control px-2.5 transition-colors hover:bg-accent/60">
+    <div data-rv="room-row" onContextMenu={onContextMenu} className="group/row relative flex min-h-11 items-center gap-3 rounded-control py-1.5 px-2.5 transition-colors hover:bg-accent/60">
       <button type="button" aria-label={label} onClick={onOpen} className="absolute inset-0 rounded-control focus-visible:-outline-offset-2" />
       <NestGlyph kind={kind} className="pointer-events-none relative text-muted-foreground" />
       <span className="pointer-events-none relative min-w-0 flex-1">
@@ -312,7 +288,7 @@ function QuietRow({
           <bdi dir="auto" className={cn("block min-w-0 truncate text-left text-body", strong ? "font-semibold" : "font-medium")}>{name}</bdi>
           {meta}
         </span>
-        <bdi dir="auto" className={cn("block truncate text-left text-caption", strong ? "text-foreground" : "text-muted-foreground")}>{line}</bdi>
+        {line ? <bdi dir="auto" className={cn("block truncate text-left text-caption", strong ? "text-foreground" : "text-muted-foreground")}>{line}</bdi> : null}
       </span>
       <span className="pointer-events-none relative flex shrink-0 items-center gap-1.5 [&_button]:pointer-events-auto">
         {end}
@@ -322,7 +298,7 @@ function QuietRow({
   );
 }
 
-function TextRow({ room, line, meta, settingsLabel, onOpen }: { room: ChatConversation; line: string; meta: ReactNode; /** Present for those who may change the room. */ settingsLabel?: string; onOpen: () => void }) {
+function TextRow({ room, line, meta, settingsLabel, onOpen }: { room: ChatConversation; line: string | null; meta: ReactNode; /** Present for those who may change the room. */ settingsLabel?: string; onOpen: () => void }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const name = room.name ?? "";
   return (
@@ -396,14 +372,14 @@ function VoiceRow({ nest, data, here, offer, onJoin, caption, meta, onNavigate }
       label={nest.name}
       kind="voice"
       name={nest.name}
-      line={caption || (state !== "Empty" && state !== "Created" && state !== "Live" ? state : door || "Nobody here yet")}
+      line={caption || (state !== "Empty" && state !== "Created" && state !== "Live" ? state : door || null)}
       meta={meta}
       onOpen={() => onNavigate(nestView(nest))}
       onContextMenu={(event) => {
         event.preventDefault();
         setMenuOpen(true);
       }}
-      end={here ? <span className="text-caption text-muted-foreground">You are in</span> : <JoinButton name={nest.name} offer={offer} onJoin={onJoin} shown={menuOpen || offer === "entering"} />}
+      end={here ? <span className="text-caption text-muted-foreground">You are in</span> : <JoinButton name={nest.name} offer={offer} onJoin={onJoin} shown={menuOpen} resting />}
       menu={<RoomMenu nest={nest} data={data} here={here} onJoin={offer === "join" ? onJoin : undefined} onNavigate={onNavigate} open={menuOpen} onOpenChange={setMenuOpen} className={MENU_SHOWN} />}
     />
   );
@@ -426,22 +402,22 @@ function LiveRow({ nest, data, here, offer, onJoin, caption, meta, onNavigate, c
         event.preventDefault();
         setMenuOpen(true);
       }}
-      className="group/row relative my-1 rounded-card bg-live/[0.13] px-2.5 pb-3 pt-2 transition-colors hover:bg-live/[0.18]"
+      className="group/row relative rounded-panel bg-live/[0.13] px-4 pb-3.5 pt-3 transition-colors hover:bg-live/[0.18]"
     >
       <button
         type="button"
         aria-label={`${here ? "Go back to" : "Look into"} ${nest.name}, ${peopleInside(count)}`}
         onClick={() => onNavigate(nestView(nest))}
-        className="absolute inset-0 rounded-card focus-visible:-outline-offset-2"
+        className="absolute inset-0 rounded-panel focus-visible:-outline-offset-2"
       />
       <div className="pointer-events-none relative flex h-8 items-center gap-3">
         <NestGlyph kind="voice" live className="text-live" />
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <bdi dir="auto" className="block min-w-0 truncate text-left text-body font-semibold">{nest.name}</bdi>
+          <bdi dir="auto" className="block min-w-0 truncate text-left text-title-sm font-semibold">{nest.name}</bdi>
           {meta}
         </span>
         <span className="flex shrink-0 items-center gap-1.5 [&_button]:pointer-events-auto">
-          {here ? <span className="text-caption text-muted-foreground">You are in</span> : <JoinButton name={nest.name} offer={offer} onJoin={onJoin} shown />}
+          {here ? <Button size="xs" variant="secondary" onClick={() => onNavigate(nestView(nest))}>Back to call</Button> : <JoinButton name={nest.name} offer={offer} onJoin={onJoin} shown />}
           <span className={MENU_SLOT}>
             <RoomMenu nest={nest} data={data} here={here} onJoin={offer === "join" ? onJoin : undefined} onNavigate={onNavigate} open={menuOpen} onOpenChange={setMenuOpen} />
           </span>
@@ -449,13 +425,13 @@ function LiveRow({ nest, data, here, offer, onJoin, caption, meta, onNavigate, c
       </div>
       {note ? <p dir="auto" className="pointer-events-none relative truncate pl-7 text-left text-caption text-muted-foreground">{note}</p> : null}
       {people.length ? (
-        <div className="pointer-events-none relative mt-2.5 grid grid-cols-[repeat(auto-fill,minmax(64px,1fr))] justify-items-center gap-y-1">
+        <div className="pointer-events-none relative mt-3 flex flex-wrap gap-y-2 pl-2.5">
           {people.map((person) => (
             <RoomFace
               key={person.userId}
               id={person.userId}
               name={names.get(person.userId) ?? person.displayName}
-              size="sm"
+              size="md"
               marks={marks}
               speaking={here ? Boolean(media.speakingActivity[person.userId]?.speaking) : person.speaking}
               muted={person.muted}

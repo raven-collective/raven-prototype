@@ -21,21 +21,20 @@ import type { RavenMediaAdapterState } from "../useRavenMediaAdapter";
 import { useRoomJoin } from "../useRoomJoin";
 import { useSpaceMentions } from "../useSpaceMentions";
 import { useWidth } from "../useWidth";
-import { SpaceBoard } from "./Board";
+import { Announcements, ComingUp, HouseRules } from "./Board";
 import { AddTreeMemberDialog, NameDialog, SpaceNameDialog, TREE_ROLE_LABEL } from "./dialogs";
 import { ProfilePictureViewer } from "./ProfilePictureViewer";
 import { RoomDialog } from "./RoomDoor";
 import { DoorwayHeader, DoorwayPage, DoorwayRow } from "./shared";
 import { TreeNestsSection } from "./TreeNestsSection";
 
-/** People stand beside the rooms from this width of page; below it they follow them. */
-const PEOPLE_BESIDE_FROM = 880;
-const PEOPLE_WIDTH = 220;
-const GAP = 12;
+/** Rules, events and people stand beside the rooms from this width of page; below it they follow them. */
+const BESIDE_FROM = 800;
 
 /**
- * A space's page: what it has to say, its rooms (each once, in its owners' order, live ones
- * lit where they stand) and the people in it.
+ * A space's page, read top to bottom: what the space is, what it has to say, the rooms with
+ * people in them, then every other room in its owners' order. Beside them, what is coming
+ * up, the house rules and the people.
  */
 export function TreeLobbyView({
   details,
@@ -84,7 +83,7 @@ export function TreeLobbyView({
     canManage && chat ? "text" : null,
     canManageMembers ? "invite" : null,
   ].filter((row): row is "voice" | "text" | "invite" => row !== null);
-  const beside = width >= PEOPLE_BESIDE_FROM;
+  const beside = width >= BESIDE_FROM;
   const openBoard = () => onNavigate({ kind: "tree-settings", id: tree.id, section: "board" });
   const create = {
     voice: { label: `Voice ${nestSingular}`, icon: <NestGlyph kind="voice" className="text-muted-foreground" />, run: () => setCreateNestOpen(true) },
@@ -98,64 +97,11 @@ export function TreeLobbyView({
   return (
     <>
       {viewingPicture === tree.id ? <ProfilePictureViewer src={api.treeAvatarUrl(tree.id, tree.updatedAt)} alt={`${tree.name}’s picture`} onClose={() => setViewingPicture(null)} /> : null}
-      {/* The same column as the page below, so the buttons end where its content does. */}
-      <header className="flex h-14 shrink-0 items-center px-7">
-        <div className="mx-auto flex w-full max-w-[1080px] items-center justify-end gap-2">
-          {menus.create.length ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="sm" variant="secondary" className="gap-1.5">
-                  <Plus className="h-4 w-4" />
-                  New
-                  <ChevronDown className="h-4 w-4 opacity-70" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                {menus.create.map((choice) => (
-                  <DropdownMenuItem key={choice} onSelect={create[choice].run}>
-                    {create[choice].icon}
-                    {create[choice].label}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : null}
-          {menus.arrange && !arranging ? (
-            <Button size="sm" variant="secondary" className="gap-1.5" onClick={() => setArranging(true)}>
-              <ArrowUpDown className="h-4 w-4" />
-              Arrange
-            </Button>
-          ) : null}
-          {selfMember ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="icon-sm" variant="ghost" aria-label={`More for ${tree.name}`}>
-                  <MoreHorizontal className="h-4 w-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => setRenamingSelf(true)}>
-                  <UserRound className="text-muted-foreground" />
-                  Your name in {tree.name}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => onNavigate({ kind: "tree-settings", id: tree.id })}>
-                  <Settings className="text-muted-foreground" />
-                  {data.labels.treeSingular} settings
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            <Button size="icon-sm" variant="ghost" aria-label={`${data.labels.treeSingular} settings`} onClick={() => onNavigate({ kind: "tree-settings", id: tree.id })}>
-              <Settings className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-10">
+      <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-10 pt-7 max-sm:px-4 max-sm:pt-4">
         <div ref={pageRef} className="mx-auto w-full max-w-[1080px] space-y-6">
-          <div data-rv="space-identity" className="flex items-center gap-4">
+          <div data-rv="space-identity" className="flex items-start gap-4">
             <Avatar name={tree.name} src={api.treeAvatarUrl(tree.id, tree.updatedAt)} className="h-16 w-16 shrink-0 rounded-card text-title" onOpen={() => setViewingPicture(tree.id)} />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 self-center">
               <h1 className="text-display font-semibold">
                 <bdi dir="auto" className="block truncate text-left">{tree.name}</bdi>
               </h1>
@@ -165,24 +111,57 @@ export function TreeLobbyView({
                 {subtitle.inside ? `, ${subtitle.inside}` : ""}.
               </p>
             </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {menus.create.length ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="sm" variant="secondary" className="gap-1.5">
+                      <Plus className="h-4 w-4" />
+                      New
+                      <ChevronDown className="h-4 w-4 opacity-70" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {menus.create.map((choice) => (
+                      <DropdownMenuItem key={choice} onSelect={create[choice].run}>
+                        {create[choice].icon}
+                        {create[choice].label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon-sm" variant="ghost" aria-label={`More for ${tree.name}`}>
+                      <MoreHorizontal className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {menus.arrange && !arranging ? (
+                      <DropdownMenuItem onSelect={() => setArranging(true)}>
+                        <ArrowUpDown className="text-muted-foreground" />
+                        Arrange {nestPlural}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {selfMember ? (
+                      <DropdownMenuItem onSelect={() => setRenamingSelf(true)}>
+                        <UserRound className="text-muted-foreground" />
+                        Your name in {tree.name}
+                      </DropdownMenuItem>
+                    ) : null}
+                    <DropdownMenuItem onSelect={() => onNavigate({ kind: "tree-settings", id: tree.id })}>
+                      <Settings className="text-muted-foreground" />
+                      {data.labels.treeSingular} settings
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+            </div>
           </div>
 
-          <SpaceBoard
-            key={tree.id}
-            spaceId={tree.id}
-            notes={activeNotes(details.notes, now)}
-            events={[...pinnedEvents(details.events, now), ...upcomingEvents(details.events, now)]}
-            rules={details.rules ?? []}
-            mentions={mentions}
-            width={width}
-            onOpenEvent={(event) => {
-              if (event.nestId) onNavigate({ kind: "nest", id: event.nestId });
-              else if (event.conversationId) onNavigate({ kind: "chat", id: event.conversationId });
-            }}
-          />
-
-          <div className={cn("grid items-start", beside ? "grid-cols-[minmax(0,1fr)_220px]" : "grid-cols-1")} style={{ gap: GAP }}>
-            <div className="min-w-0 space-y-3">
+          <div className={cn("grid items-start gap-x-8 gap-y-6", beside ? "grid-cols-[minmax(0,1fr)_280px]" : "grid-cols-1")}>
+            <div className="min-w-0 space-y-5">
+              <Announcements key={`notes:${tree.id}`} spaceId={tree.id} notes={activeNotes(details.notes, now)} mentions={mentions} />
               <TreeNestsSection
                 key={tree.id}
                 details={details}
@@ -191,7 +170,6 @@ export function TreeLobbyView({
                 chat={chat}
                 canManage={canManage}
                 rooms={rooms}
-                width={beside ? width - PEOPLE_WIDTH - GAP : width}
                 arranging={arranging}
                 onArrangingChange={setArranging}
                 onNavigate={onNavigate}
@@ -234,6 +212,17 @@ export function TreeLobbyView({
               {!hasNests && !setup.length ? <EmptyState title={`No ${nestPlural} yet`} text={`An owner or moderator can add the first ${nestSingular}.`} /> : null}
             </div>
 
+            <div className="min-w-0 space-y-5">
+              <ComingUp
+                key={`events:${tree.id}`}
+                events={[...pinnedEvents(details.events, now), ...upcomingEvents(details.events, now)]}
+                mentions={mentions}
+                onOpenEvent={(event) => {
+                  if (event.nestId) onNavigate({ kind: "nest", id: event.nestId });
+                  else if (event.conversationId) onNavigate({ kind: "chat", id: event.conversationId });
+                }}
+              />
+              <HouseRules key={`rules:${tree.id}`} spaceId={tree.id} rules={details.rules ?? []} />
             <People
               details={details}
               data={data}
@@ -242,6 +231,7 @@ export function TreeLobbyView({
               onNavigate={onNavigate}
               onRenameSelf={() => setRenamingSelf(true)}
             />
+            </div>
           </div>
         </div>
       </div>
@@ -317,12 +307,12 @@ export function TreeLobbyView({
   );
 }
 
-/** How many away names are written out before the rest are counted. */
-const AWAY_NAMED = 8;
+/** How many faces stand for the people who are away. */
+const AWAY_FACES = 5;
 
 /**
- * Who is here: people in a room first, then people who are around, then one line naming who
- * is away. Those who may let people in answer the requests at the top.
+ * Who is here: people in a room first, then people who are around, then one line for those
+ * who are away, which opens to list them. Those who may let people in answer the requests at the top.
  */
 function People({
   details,
@@ -351,13 +341,24 @@ function People({
   const groups = groupMembers(members);
   const present = [...groups.here, ...groups.around];
   const shown = new Set(present.map((member) => member.userId));
-  const away = members.filter((member) => member.state === "joined" && !shown.has(member.userId)).map(displayNameFor);
-  const more = away.length - AWAY_NAMED;
-  // Their cards start level with the category cards; the heading alone, level with a category's name.
+  const away = members.filter((member) => member.state === "joined" && !shown.has(member.userId));
+  const [awayOpen, setAwayOpen] = useState(false);
   const asking = requests && details.joinRequests.length > 0;
 
+  const list = beside ? "space-y-px" : "grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-px";
+  const row = (member: TreeMember) => (
+    <li key={member.userId} className="min-w-0">
+      <MemberRow
+        member={member}
+        isSelf={member.userId === selfId}
+        nestName={roomOf(member, data)}
+        onOpen={member.userId === selfId ? onRenameSelf : () => onNavigate({ kind: "user", id: member.userId })}
+      />
+    </li>
+  );
+
   return (
-    <aside data-rv="people" aria-label="People" className={cn("min-w-0", !asking && "pt-2", !beside && "px-2")}>
+    <aside data-rv="people" aria-label="People" className="min-w-0">
       {asking ? (
         <ul className="mb-3 space-y-2">
           {details.joinRequests.map((request) => {
@@ -381,29 +382,25 @@ function People({
         </ul>
       ) : null}
       <h2 className="flex h-8 items-center px-2.5 text-body font-semibold">People</h2>
-      <ul className={cn(beside ? "space-y-px" : "grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-px")}>
-        {present.map((member) => (
-          <li key={member.userId} className="min-w-0">
-            <MemberRow
-              member={member}
-              isSelf={member.userId === selfId}
-              nestName={roomOf(member, data)}
-              onOpen={member.userId === selfId ? onRenameSelf : () => onNavigate({ kind: "user", id: member.userId })}
-            />
-          </li>
-        ))}
-      </ul>
+      <ul className={list}>{present.map(row)}</ul>
       {away.length ? (
-        <p className="px-2.5 pt-2 text-small text-muted-foreground">
-          {away.length} away:{" "}
-          {away.slice(0, AWAY_NAMED).map((name, index) => (
-            <span key={`${name}-${index}`}>
-              {index ? ", " : ""}
-              <bdi>{name}</bdi>
+        <>
+          <button
+            type="button"
+            aria-expanded={awayOpen}
+            onClick={() => setAwayOpen((open) => !open)}
+            className={cn("mt-1 flex h-10 w-full items-center gap-2.5 rounded-control px-2.5 text-left text-small text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground", !beside && "sm:max-w-[280px]")}
+          >
+            <span className="flex -space-x-2" aria-hidden>
+              {away.slice(0, AWAY_FACES).map((member) => (
+                <Avatar key={member.userId} name={displayNameFor(member)} person={member.userId} src={api.userAvatarUrl(member.userId)} className="h-6 w-6 text-[10px] opacity-60 ring-2 ring-card" />
+              ))}
             </span>
-          ))}
-          {more > 0 ? ` and ${more} more` : ""}
-        </p>
+            <span className="flex-1">{away.length} away</span>
+            <ChevronDown className={cn("h-4 w-4 transition-transform", awayOpen && "rotate-180")} aria-hidden />
+          </button>
+          {awayOpen ? <ul className={cn("animate-fade-in", list)}>{away.map(row)}</ul> : null}
+        </>
       ) : null}
     </aside>
   );

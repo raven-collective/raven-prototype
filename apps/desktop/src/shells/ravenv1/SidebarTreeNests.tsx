@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, ChevronRight, LogIn } from "lucide-react";
 import { MentionDot, MutedIndicator, UnreadCount } from "@/components/chat/ConversationRow";
+import { Avatar } from "@/components/ui/avatar";
+import { api } from "@/lib/api";
 import type { LauncherNest, Nest, Tree } from "@/lib/api";
 import type { ChatStore } from "@/lib/chat/store";
 import type { ChatState } from "@/lib/chat/types";
@@ -73,6 +75,7 @@ export function SpaceSection({
       <SidebarRow
         label={tree.name}
         title={tree.name}
+        leading={<Avatar name={tree.name} src={api.treeAvatarUrl(tree.id, tree.updatedAt)} className="h-6 w-6 rounded-chip" />}
         active={onSpace}
         onOpen={() => onNavigate({ kind: "tree", id: tree.id })}
         className="mt-1.5 h-[38px]"

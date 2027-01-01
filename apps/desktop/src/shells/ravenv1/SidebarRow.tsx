@@ -30,7 +30,7 @@ export function SidebarRow({
   active?: boolean;
   /** Two lines. */
   tall?: boolean;
-  /** A room under its space. */
+  /** A room under its space: its mark stands under the space's picture, and the names share an edge. */
   nested?: boolean;
   disabled?: boolean;
   className?: string;
@@ -45,7 +45,6 @@ export function SidebarRow({
       className={cn(
         "group/row relative flex w-full items-center gap-2.5 rounded-control px-2.5 text-muted-foreground transition-colors",
         tall ? "h-[46px]" : "h-9",
-        nested && "pl-[26px]",
         active ? "bg-secondary text-foreground" : "hover:bg-secondary/60",
         className,
       )}
@@ -59,7 +58,7 @@ export function SidebarRow({
         onClick={onOpen}
         className="absolute inset-0 rounded-control focus-visible:-outline-offset-2 disabled:cursor-progress"
       />
-      {leading ? <span className="pointer-events-none flex shrink-0 items-center">{leading}</span> : null}
+      {leading ? <span className={cn("pointer-events-none flex shrink-0 items-center", nested && "w-6 justify-center")}>{leading}</span> : null}
       <span className="pointer-events-none min-w-0 flex-1">{children}</span>
       {end ? <span className="pointer-events-none relative flex shrink-0 items-center gap-1.5 [&_button]:pointer-events-auto">{end}</span> : null}
     </div>
@@ -76,7 +75,7 @@ export function RowName({ children, strong, className }: { children: string; str
 }
 
 /** The one button in Raven drawn in the live colour: it takes you to the people who are live. */
-export function JoinButton({ name, offer, onJoin, shown }: { name: string; offer: "join" | "entering" | null; onJoin: () => void; /** Keeps it up while the row's menu is open. */ shown?: boolean }) {
+export function JoinButton({ name, offer, onJoin, shown, resting }: { name: string; offer: "join" | "entering" | null; onJoin: () => void; /** Keeps it up while the row's menu is open. */ shown?: boolean; /** Always there, in grey, and lit when its row is pointed at: for a page with room for it. */ resting?: boolean }) {
   if (offer === "entering") return <Loader2 role="img" aria-label={`Joining ${name}`} className="h-4 w-4 animate-spin text-muted-foreground" />;
   if (offer !== "join") return null;
   return (
@@ -84,7 +83,7 @@ export function JoinButton({ name, offer, onJoin, shown }: { name: string; offer
       type="button"
       aria-label={`Join ${name}`}
       onClick={onJoin}
-      className={cn("h-[26px] shrink-0 items-center rounded-full bg-live px-[11px] text-small font-semibold text-live-foreground transition-[filter] hover:brightness-110", shown ? "flex" : ON_ROW)}
+      className={cn("h-[26px] shrink-0 items-center rounded-full px-[11px] text-small font-semibold transition-[filter,color,background-color] hover:brightness-110", resting && !shown ? "flex bg-accent text-foreground focus-visible:bg-live focus-visible:text-live-foreground [@media(hover:hover)]:group-hover/row:bg-live [@media(hover:hover)]:group-hover/row:text-live-foreground" : cn("bg-live text-live-foreground", shown ? "flex" : ON_ROW))}
     >
       Join
     </button>

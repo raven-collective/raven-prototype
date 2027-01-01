@@ -116,7 +116,7 @@ export function SidebarSpaces({
           onClick={onNewSpace}
           className="mt-1.5 flex h-9 w-full items-center gap-2.5 rounded-control px-2.5 text-left text-body text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
         >
-          <Plus className="h-4 w-4 shrink-0" />
+          <span className="flex w-6 shrink-0 justify-center"><Plus className="h-4 w-4" /></span>
           New {treeSingular}
         </button>
       ) : null}

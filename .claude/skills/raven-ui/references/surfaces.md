@@ -148,31 +148,33 @@ them. With nothing to show it is one calm empty state with two actions; a new ac
 gets "Get started" instead. No header, no counts, no feed, no recent activity.
 
 ### Tree lobby — `views/TreeLobbyView.tsx`
-*What is alive in this group right now?* A header with only actions, each shown to those
-who may use it: New (voice room, text room, category, announcement, event, person),
-Arrange, and a `…` menu (your name here, Space settings; members, roles and leaving are
-there). Announcement and Event open the Board section of the space's settings. Then the
-picture, name, description and "Private. 10 members, 6 in a room."
+*What is alive in this group right now?* One page read top to bottom. First the picture,
+name, description and "Private. 10 members, 6 in a room.", with the actions at the end of the
+same line: New (voice room, text room, category, announcement, event, person), each shown to
+those who may use it, and a `…` menu (Arrange, your name here, Space settings; members, roles
+and leaving are there). Announcement and Event open the Board section of the space's settings.
 
-The board (`Board.tsx`) shows announcements, what is coming up (pinned events first) and
-the house rules side by side, and folds to one line per space (kept in `localStorage`).
+Then announcements (`Board.tsx`), which fold to their first line, and the rooms
+(`TreeNestsSection.tsx`) in one column, each listed once. Voice rooms with people in them come
+first, lit, with everyone's face (`RoomFace.tsx`) and Join, or "Back to call" when you are in.
+A room that keeps names to itself shows a count, never an empty row of faces. Every other room
+follows in the owners' categories and order, text and voice together. A quiet room is its name
+alone; a second line is only for something worth reading (the last message, "Knock first", an
+event starting). Don't write that a room is empty.
 
-Rooms (`TreeNestsSection.tsx`) are listed once each, in the owners' categories and order,
-text and voice together, in two columns when each can be 280px. A voice room with people
-in it is lit where it stands and shows their faces (`RoomFace.tsx`) with what the room
-shows outside; a room that keeps names to itself shows a count, never an empty row of
-faces. A row opens the room; Join is its own button (`useRoomJoin`), shown on a quiet row
-when the pointer or keyboard is on it. Its `…` (`RoomMenu.tsx`, also on right-click) has
+A row opens the room; Join is its own button (`useRoomJoin`), grey on a
+quiet row and lit when the pointer or keyboard is on it. Its `…` (`RoomMenu.tsx`, also on right-click) has
 Look in, Join, the room's settings for those who may change it, and, for everyone, what
 people outside see. "Arrange" turns the list into one sortable column (drag a handle, or
 Space and the arrow keys); a row belongs to the category above it, and nothing is saved
 until Done.
 
-People stand in a column beside the rooms from 880px of page, and below them when
-narrower: join requests first (Let in / Not now), then those in a room, those around, and
-one line naming who is away. Your own row opens your name in the space.
-`PublicTreePreviewView` in the same file is the page for a tree you have found but not
-joined.
+Beside the rooms from 800px of page, and below them when narrower: what is coming up (pinned
+events first), the house rules, which fold, and the people. Join requests come first (Let in /
+Not now), then those in a room, those around, and one line of faces for those who are away,
+which opens to list them. What is folded is kept in `localStorage`.
+Your own row opens your name in the space.
+`PublicTreePreviewView` in the same file is the page for a tree you have found but not joined.
 
 ### Room settings — `views/RoomSettingsDialog.tsx`
 One dialog for a voice or text room, mounted once by the shell and opened with

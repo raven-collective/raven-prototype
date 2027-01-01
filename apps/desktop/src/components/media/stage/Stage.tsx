@@ -32,7 +32,7 @@ export interface StageProps {
   order: readonly string[] | null;
   onOrder: (order: string[] | null) => void;
   /** The shared picture, given the space it may fill. */
-  screen: ((area: Rect) => ReactNode) | null;
+  screen: ((area: Rect, onAspect: (aspect: number) => void) => ReactNode) | null;
   /** Whose camera is the shared picture, if it is a camera. */
   enlarged: string | null;
   inWindow: (tile: StageTile) => boolean;
@@ -62,6 +62,7 @@ export function Stage(props: StageProps) {
   const [card, setCard] = useState<{ key: string; byKeyboard: boolean } | null>(null);
   const [drag, setDrag] = useState<{ key: string; order: string[] } | null>(null);
   const [moved, setMoved] = useState("");
+  const [screenAspect, setScreenAspect] = useState(16 / 9);
 
   const mode: StageMode = screen ? "rail" : view;
   const byKey = useMemo(() => new Map(faces.map((face) => [face.key, face])), [faces]);
@@ -98,8 +99,8 @@ export function Stage(props: StageProps) {
   const resting = useMemo<StageLayout | null>(() => {
     if (!size.width || !size.height) return null;
     if (mode === "drops" && dropsRef.current?.input === dropsInput) return dropsRef.current.layout;
-    return layoutStage({ people, width: size.width, height: size.height, view, hasScreen: mode === "rail", focus, slots, previous: dropsRef.current?.layout.places });
-  }, [dropsInput, focus, mode, people, size.height, size.width, slots, view]);
+    return layoutStage({ people, width: size.width, height: size.height, view, hasScreen: mode === "rail", screenAspect, focus, slots, previous: dropsRef.current?.layout.places });
+  }, [dropsInput, focus, mode, people, screenAspect, size.height, size.width, slots, view]);
   const layout = useMemo(() => (resting ? withSpeakers(resting, people, speaking) : null), [people, resting, speaking]);
 
   useLayoutEffect(() => {
@@ -301,7 +302,7 @@ export function Stage(props: StageProps) {
       style={layout?.fontSize ? { "--voice-size": `${layout.fontSize}px` } as React.CSSProperties : undefined}
     >
       <canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute left-0 top-0" />
-      {layout?.screen && screen ? screen(layout.screen) : null}
+      {layout?.screen && screen ? screen(layout.screen, setScreenAspect) : null}
       <div ref={ghostsRef} aria-hidden />
       {layout?.title && large ? (
         <CloseUpTitle title={layout.title} face={large} name={nameOf(large)} inWindow={inWindow(large.tile)} kept={kept === large.key} onRelease={() => setKept(null)} onWatch={actions.watch} />

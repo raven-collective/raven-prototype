@@ -198,7 +198,7 @@ export const Face = memo(function Face({
                 aria-expanded={cardOpen}
                 onClick={(event) => actions.openCard(key, event.detail === 0)}
                 className={cn(
-                  "flex h-6 w-6 items-center justify-center rounded-full bg-popover text-muted-foreground opacity-0 transition-[color,opacity] hover:text-foreground focus-visible:opacity-100 group-hover/face:opacity-100",
+                  "flex h-6 w-6 items-center justify-center rounded-full bg-popover text-muted-foreground opacity-0 transition-[color,opacity] hover:text-foreground focus-visible:opacity-100 group-hover/face:opacity-100 [@media(hover:none)]:opacity-100",
                   cardOpen && "opacity-100",
                 )}
               >

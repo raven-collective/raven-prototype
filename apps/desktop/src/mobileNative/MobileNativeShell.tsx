@@ -6,7 +6,6 @@ import { ScreenSharePickerDialog } from "@/components/nest/VideoPickers";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Toaster, toast } from "@/components/ui/toast";
-import { api, subscribeUpdateRequired } from "@/lib/api";
 import type { CallHost } from "@/lib/callHost";
 import { callVoteHeadline } from "@/lib/callVote";
 import { serverTakesFiles } from "@/lib/files/limits";
@@ -50,6 +49,7 @@ import { TreeSettingsNav } from "@/shells/ravenv1/views/TreeSettingsView";
 import { YouMenu } from "@/shells/ravenv1/YouMenu";
 import { createMobileNativeCallHost } from "./callHost";
 import { mobileNativeCommands } from "./media";
+import { usePhoneUpdater } from "./updates";
 import { isTab, useMobileNativeNavigation, type MobileView } from "./navigation";
 import { subscribeOpenRequests } from "./openRequests";
 import { useMobileNativeApp } from "./useMobileNativeApp";
@@ -67,14 +67,14 @@ export function MobileNativeShell({ callHost: givenHost, notice }: {
 }) {
   const [callHost] = useState(() => givenHost ?? createMobileNativeCallHost());
   const { data, media, entry, chat } = useMobileNativeApp(callHost);
-  const updater = useServerCompatibility();
+  const updater = usePhoneUpdater();
 
   // Marks the document for phone-only styles without a module-level side effect.
   useLayoutEffect(() => {
     document.body.dataset.platform = isWeb ? "web" : "android";
   }, []);
 
-  // There is no in-app installer here, but the server can still refuse old clients.
+  // The server can refuse an old client.
   useEffect(() => {
     void updater.checkCompatibility().catch(() => undefined);
   }, [data.apiServerUrl, updater.checkCompatibility]);
@@ -95,7 +95,13 @@ export function MobileNativeShell({ callHost: givenHost, notice }: {
           <p className="mt-2 text-small text-muted-foreground">
             {updater.updateRequired.message || "This version of Raven is too old for this server."}
           </p>
-          <Button className="mt-4" variant="secondary" onClick={() => void updater.checkCompatibility()}>Try again</Button>
+          {updater.state ? (
+            <Button className="mt-4 w-full" onClick={() => void (updater.state?.available ? updater.download() : updater.checkNow())}>
+              {updater.state.available ? `Download Raven ${updater.state.available.version}` : "Check for an update"}
+            </Button>
+          ) : null}
+          {updater.error ? <p role="alert" className="mt-2 text-small text-muted-foreground">{updater.error}</p> : null}
+          <Button className="mt-2 w-full" variant="secondary" onClick={() => void updater.checkCompatibility()}>Try again</Button>
           <Toaster />
         </main>
       </MobileNativeScreen>
@@ -170,6 +176,12 @@ function SignedInApp({ data, media, entry, chat, updater, notice }: SignedInAppP
         <YouMenu data={data} media={media} compact onNavigate={navigation.navigate} />
       </header>
       {tab ? notice : null}
+      {tab && updater.state?.available ? (
+        <div className="mx-1.5 mb-1.5 flex shrink-0 items-center gap-3 rounded-card bg-secondary/60 p-2 pl-3">
+          <p className="min-w-0 flex-1 text-small">Raven {updater.state.available.version} is available.</p>
+          <Button variant="secondary" className="shrink-0" onClick={() => navigation.navigate({ kind: "settings", section: "updates" })}>See what’s new</Button>
+        </div>
+      ) : null}
       <MediaErrorBanner media={media} />
       <main className={cn("min-h-0 flex-1", !floating && "px-1.5", !tab && !inCall && "pb-[max(0.375rem,env(safe-area-inset-bottom))]")}>
         <div className={cn("flex h-full min-w-0 flex-col overflow-hidden bg-card", floating ? "raven-under-tabs rounded-t-card" : "rounded-card")}>
@@ -507,27 +519,4 @@ function MenuChevron({ label, menu }: { label: string; menu: ReactNode }) {
       <PopoverContent side="top" className="w-[min(360px,calc(100vw-2rem))] p-2">{menu}</PopoverContent>
     </Popover>
   );
-}
-
-const noUpdaterCommand = async () => undefined;
-
-/** The shared views' updater without the desktop installer: Android apps update through
- * their store or APK, but the server can still refuse an old client. */
-function useServerCompatibility(): RavenUpdater {
-  const [updateRequired, setUpdateRequired] = useState(() => api.getUpdateRequired());
-  useEffect(() => subscribeUpdateRequired(setUpdateRequired), []);
-  const checkCompatibility = useCallback(async () => {
-    await api.checkCompatibility();
-  }, []);
-  return useMemo(() => ({
-    state: null,
-    loading: false,
-    error: "",
-    updateRequired,
-    checkNow: noUpdaterCommand,
-    download: noUpdaterCommand,
-    install: noUpdaterCommand,
-    setBusy: noUpdaterCommand,
-    checkCompatibility,
-  }), [updateRequired, checkCompatibility]);
 }

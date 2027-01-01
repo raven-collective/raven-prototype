@@ -42,7 +42,7 @@ import {
 import { InfoTooltip, SegmentedChoice } from "./atoms";
 import { TRANSPORTS } from "./CallTransport";
 import { NOTIFICATION_PLACE } from "@/lib/notificationPlatform";
-import { isDesktopApp } from "@/lib/platform";
+import { isDesktopApp, isWeb } from "@/lib/platform";
 import { chooseTransport, usePreferredTransport } from "@/lib/callTransport";
 import { cn } from "@/lib/utils";
 import { useShowRoomLabels, writeShowRoomLabels } from "@/lib/roomLabelPreference";
@@ -95,8 +95,9 @@ const GROUPS: SettingsCategoryGroup[] = [
 ];
 
 /** Pages about the desktop app itself: its window, its shortcuts and its installer. */
-const DESKTOP_ONLY: ReadonlySet<UserSettingsSection> = new Set(["hotkeys", "voice-overlay", "tray", "workshop", "system-check", "updates"]);
-const here = (id: UserSettingsSection) => isDesktopApp || !DESKTOP_ONLY.has(id);
+const DESKTOP_ONLY: ReadonlySet<UserSettingsSection> = new Set(["hotkeys", "voice-overlay", "tray", "workshop", "system-check"]);
+/** A browser gets the newest version by itself. */
+const here = (id: UserSettingsSection) => isDesktopApp || (!DESKTOP_ONLY.has(id) && !(isWeb && id === "updates"));
 
 const SECTION_IDS: ReadonlySet<string> = new Set(GROUPS.flatMap((group) => group.categories.map((category) => category.id as UserSettingsSection)).filter(here));
 

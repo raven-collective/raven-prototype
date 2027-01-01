@@ -113,6 +113,7 @@ function Get-Artifacts {
   return [ordered]@{
     "windows-x86_64" = Join-Path $Stage "Raven_${Version}_x64-setup.exe"
     "linux-x86_64"   = Join-Path $Stage "Raven_${Version}_amd64.AppImage"
+    "android-aarch64" = Join-Path $Stage "Raven_${Version}_arm64.apk"
   }
 }
 
@@ -209,6 +210,39 @@ cp "`$base/out/Raven_${Version}_amd64.AppImage" "`$base/out/compatibility-linux.
   if (-not (Test-Path -LiteralPath $Destination)) { throw "The Linux build did not produce $Destination." }
 }
 
+# Needs the Android SDK, the NDK in docs/development.md and a JDK, and the release key. The
+# APK is signed with that key (what Android checks) and, like the others, for the manifest.
+function Build-Android {
+  param([string]$Destination)
+  Write-Host "== Building the Android app"
+  $keyDirectory = Join-Path $env:USERPROFILE ".raven\android"
+  $keystore = Join-Path $keyDirectory "raven-android-release.jks"
+  $passwordFile = Join-Path $keyDirectory "raven-android-release.password.dpapi"
+  if (-not $env:ANDROID_HOME) { throw "Set ANDROID_HOME to the Android SDK." }
+  if (-not (Test-Path -LiteralPath $keystore) -or -not (Test-Path -LiteralPath $passwordFile)) { throw "The Android release key is missing from $keyDirectory." }
+  $tools = (Get-ChildItem -LiteralPath (Join-Path $env:ANDROID_HOME "build-tools") -Directory | Sort-Object { [version]($_.Name -replace '-.*', '') } | Select-Object -Last 1).FullName
+  $outputs = Join-Path $Desktop "src-tauri\gen\android\app\build\outputs\apk"
+  Remove-Item -Recurse -Force -LiteralPath $outputs -ErrorAction SilentlyContinue
+  $env:RAVEN_MOBILE_NATIVE_API_URL = $ApiUrl
+  # Short, because the paths below it get longer than Windows allows.
+  $env:CARGO_TARGET_DIR = if ($env:RAVEN_ANDROID_TARGET_DIR) { $env:RAVEN_ANDROID_TARGET_DIR } else { Join-Path $env:USERPROFILE "rva" }
+  Invoke-Native "bun" @("run", "mobile-native:build", "--apk") $Desktop
+  $built = @(Get-ChildItem -LiteralPath $outputs -Recurse -File -Filter "*-release-unsigned.apk")
+  if ($built.Count -ne 1) { throw "Expected exactly one unsigned APK in $outputs, found $($built.Count)." }
+  $aligned = "$Destination.aligned"
+  Invoke-Native (Join-Path $tools "zipalign.exe") @("-f", "-p", "4", $built[0].FullName, $aligned)
+  $secure = ConvertTo-SecureString ((Get-Content -Raw -LiteralPath $passwordFile).Trim())
+  $env:RAVEN_KEYSTORE_PASSWORD = [System.Net.NetworkCredential]::new("", $secure).Password
+  try {
+    Invoke-Native (Join-Path $tools "apksigner.bat") @("sign", "--ks", $keystore, "--ks-key-alias", "raven", "--ks-pass", "env:RAVEN_KEYSTORE_PASSWORD", "--v4-signing-enabled", "false", "--out", $Destination, $aligned)
+  }
+  finally {
+    Remove-Item Env:RAVEN_KEYSTORE_PASSWORD -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $aligned -Force -ErrorAction SilentlyContinue
+  }
+  Invoke-Native (Join-Path $tools "apksigner.bat") @("verify", $Destination)
+}
+
 # The notes of every version before this one, so someone several versions behind sees them all.
 function Get-NotesHistory([string]$Current) {
   $currentCore = [version]($Current -replace '-.*$', '')
@@ -257,6 +291,8 @@ function Invoke-Build {
   Invoke-Sign $artifacts["windows-x86_64"]
   Build-Linux $stage $artifacts["linux-x86_64"] $commit
   Invoke-Sign $artifacts["linux-x86_64"]
+  Build-Android $artifacts["android-aarch64"]
+  Invoke-Sign $artifacts["android-aarch64"]
 
   $notesPath = if ($NotesFile) { $NotesFile } else { Join-Path $Root "docs/release-notes/$Version.md" }
   $notes = if (Test-Path -LiteralPath $notesPath) { (Get-Content -Raw -Encoding UTF8 -LiteralPath $notesPath).Trim() } else { "" }
@@ -281,7 +317,7 @@ function Invoke-Build {
   Write-Host ""
   Write-Host "Raven $Version is built and signed in $stage"
   foreach ($artifact in $artifacts.Values) { Write-Host ("  {0}  {1:N1} MB" -f (Split-Path -Leaf $artifact), ((Get-Item $artifact).Length / 1MB)) }
-  Write-Host "Send these two files to friends for a first install. Then: .\release.ps1 publish -Version $Version"
+  Write-Host "Send these files to friends for a first install. Then: .\release.ps1 publish -Version $Version"
 }
 
 # Fetches the manifest and both installers the way a friend's Raven will (through the
@@ -335,6 +371,10 @@ function Invoke-Publish {
   # Server images first, so they exist before any client that needs them is offered.
   if ($Docker) { Invoke-Images }
 
+  # For people who check a download by hand; the website links it.
+  $sums = Join-Path $stage "SHA256SUMS"
+  [IO.File]::WriteAllText($sums, ((@($artifacts.Values) | ForEach-Object { "$(Get-Sha256 $_)  $(Split-Path -Leaf $_)" }) -join "`n") + "`n")
+  $files += $sums
   $checksums = ($files | ForEach-Object { "$(Get-Sha256 $_)  $(Split-Path -Leaf $_)" }) -join "`n"
   $incoming = "$RemoteRoot/.incoming-$Version"
   $final = "$RemoteRoot/$Version"
@@ -375,7 +415,7 @@ mv '$incoming' '$final'
 # Makes <version>/latest.json the live manifest. The swap is a rename, so a client never
 # reads a half-written file; the manifest it replaces is kept as latest.previous.json.
 function Get-DownloadPage {
-  # Windows and the AppImage are served from here and update themselves; the other builds
+  # Windows, the AppImage and Android are served from here; the other builds
   # come from GitHub Actions and stay on the GitHub release (run `github` before `publish`).
   $gh = "https://github.com/raven-collective/raven-prototype/releases/download/v$Version"
   return @"
@@ -429,10 +469,10 @@ function Get-DownloadPage {
   </div>
   <div class="card">
     <h2>Android 8.0 or later (early preview)</h2>
-    <a class="button" href="$gh/Raven_${Version}_arm64.apk">Download the APK</a>
+    <a class="button" href="$Version/Raven_${Version}_arm64.apk">Download the APK</a>
     <p>For phones with an arm64 processor. Open the file on the phone and allow installing from that source when Android asks. To update, install the new file over the old one.</p>
   </div>
-  <p>Linux packages, macOS and Android are downloaded from <a href="https://github.com/raven-collective/raven-prototype/releases/tag/v$Version">the GitHub release</a>, where <code>SHA256SUMS</code> files list their checksums.</p>
+  <p>Linux packages and macOS are downloaded from <a href="https://github.com/raven-collective/raven-prototype/releases/tag/v$Version">the GitHub release</a>, where <code>SHA256SUMS</code> files list their checksums.</p>
   <p>Running your own server? See the <a href="https://github.com/raven-collective/raven-prototype/blob/main/docs/self-hosting.md">self-hosting guide</a>.</p>
 </main>
 </body>
@@ -539,7 +579,9 @@ function Invoke-GitHub {
   if ($Scratch) { throw "-Scratch publishes only to the scratch folder; it does not apply to GitHub." }
   $stage = Get-Stage
   $commit = Get-ReleaseCommit $stage
+  # GitHub Actions builds and attaches its own Android app, signed with the same key.
   $artifacts = Get-Artifacts $stage
+  $artifacts.Remove("android-aarch64")
   foreach ($artifact in $artifacts.Values) {
     if (-not (Test-Path -LiteralPath $artifact)) { throw "$artifact is missing. Run: .\release.ps1 build -Version $Version" }
     Assert-Signature $artifact

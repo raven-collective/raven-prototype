@@ -319,9 +319,14 @@ tag:
 gh workflow run android-builds.yml --ref vX.Y.Z -f attach_to_release=true
 ```
 
-There are no Android updater artifacts: `latest.json` has no Android entry, so people
-update by installing the new APK over the old one, which Android allows only when both are
-signed with the same key.
+`release.ps1 build` makes the Android app that people are offered, signs it with the key
+below, and lists it in `latest.json` as `android-aarch64`. From 0.1.14 on, the app reads that
+file as the desktop does (10 seconds after start, then every 6 hours), says when a newer
+version is out, and hands the file to the phone's browser when asked. The person opens the
+file to install it. Android allows that only when both versions are signed with the same key.
+The build needs `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME`; `RAVEN_ANDROID_TARGET_DIR` moves
+its build files from `%USERPROFILE%\rva`. The app on the GitHub release is built by GitHub
+Actions with the same key.
 
 ### The Android release key
 

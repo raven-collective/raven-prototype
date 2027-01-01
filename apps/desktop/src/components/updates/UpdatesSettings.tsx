@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Download, RefreshCw, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { isDesktopApp } from "@/lib/platform";
 import { parseInline, parseNotes, type NotesBlock } from "@/lib/releaseNotes";
 import { downloadPercent, formatUpdateBytes, releasesSince, updateStatusLine, type RavenUpdater } from "@/lib/updater";
 import {
@@ -27,7 +28,7 @@ export function UpdatesSettingsPanel({ updater }: { updater: RavenUpdater }) {
   const error = updater.error || state.error || "";
 
   return (
-    <SettingsSection title={`Raven ${state.currentVersion}`} description="Raven tells you when a new version is out. It downloads and restarts only when you ask.">
+    <SettingsSection title={`Raven ${state.currentVersion}`} description={isDesktopApp ? "Raven tells you when a new version is out. It downloads and restarts only when you ask." : "Raven tells you when a new version is out. Your browser downloads it when you ask. Open the file to install it; you stay signed in."}>
       {error ? (
         <div role="alert" className="rounded-card bg-destructive/10 px-3.5 py-3 text-small">
           {error}

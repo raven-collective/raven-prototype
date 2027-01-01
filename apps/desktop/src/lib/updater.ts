@@ -33,7 +33,7 @@ export interface UpdaterSnapshot {
   busyReason: string;
 }
 
-function compareVersions(a: string, b: string) {
+export function compareVersions(a: string, b: string) {
   const [left, right] = [a, b].map((version) => version.split(".").map((part) => Number.parseInt(part, 10) || 0));
   for (let index = 0; index < 3; index += 1) {
     const difference = (left[index] ?? 0) - (right[index] ?? 0);

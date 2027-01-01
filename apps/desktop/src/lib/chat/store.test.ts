@@ -747,13 +747,13 @@ describe("sending images", () => {
     store.dispose();
   });
 
-  test("an image no longer on this computer fails at once", async () => {
+  test("an image no longer on this device fails at once", async () => {
     const files = fakeBackend();
     files.missing.add("h1");
     const { store, server } = await openStore(fakeServer(), { attachments: files.backend });
     store.send(C, "", undefined, [prepared("h1")]);
     await until(() => conversation(store).pending[0]?.state === "failed");
-    expect(conversation(store).pending[0].error).toBe("The image is no longer on this computer. Discard this and add it again.");
+    expect(conversation(store).pending[0].error).toBe("The image is no longer on this device. Discard this and add it again.");
     expect(server.sends()).toEqual([]);
     store.dispose();
   });

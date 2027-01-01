@@ -13,6 +13,7 @@ import { serverTakesFiles } from "@/lib/files/limits";
 import { accountsOffered } from "@/lib/invites";
 import { useTalkingWhileMuted } from "@/lib/mutedSpeech";
 import { capabilitiesOf } from "@/lib/permissions";
+import { closeTopLayer, useLayerOpen } from "@/lib/openLayer";
 import { isWeb } from "@/lib/platform";
 import { LISTEN_ONLY_TITLE } from "@/lib/roomAccessView";
 import type { RavenUpdater } from "@/lib/updater";
@@ -124,16 +125,20 @@ function SignedInApp({ data, media, entry, chat, updater, notice }: SignedInAppP
     if (talkingWhileMuted) toast({ title: "You’re muted", description: "Nobody here can hear you." });
   }, [talkingWhileMuted]);
 
-  // System Back walks the in-app history while there is somewhere to go back to. In a
-  // browser the history itself does (useBrowserHistory).
+  // System Back closes what is open on top, then walks the in-app history while there is
+  // somewhere to go back to. In a browser the history itself does (useBrowserHistory).
+  const layerOpen = useLayerOpen();
+  const ownBack = navigation.canGoBack || layerOpen;
   useEffect(() => {
-    if (isWeb || !navigation.canGoBack) return;
-    const listener = onBackButtonPress(navigation.goBack);
+    if (isWeb || !ownBack) return;
+    const listener = onBackButtonPress(() => {
+      if (!closeTopLayer()) navigation.goBack();
+    });
     void listener.catch((error: unknown) => toast({ title: "System Back is unavailable", description: String(error), tone: "error" }));
     return () => {
       void listener.then((subscription) => subscription.unregister()).catch(() => undefined);
     };
-  }, [navigation.canGoBack, navigation.goBack]);
+  }, [ownBack, navigation.goBack]);
 
   // Looking at something else, you still have to hear of a vote in the call.
   const vote = media.callVote.vote;

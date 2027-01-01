@@ -799,7 +799,7 @@ export class ChatStore {
         try {
           bytes = await this.attachments.readVariant(attachment.handle, variant.variant);
         } catch {
-          throw new StepFailure("upload", new LocalSendFailure("The image is no longer on this computer. Discard this and add it again."));
+          throw new StepFailure("upload", new LocalSendFailure("The image is no longer on this device. Discard this and add it again."));
         }
         const attachmentId = attachment.attachmentId!;
         const result = await this.api.uploadVariant(conversationId, attachmentId, variant.variant, bytes, variant.contentType).catch((error: unknown) => {

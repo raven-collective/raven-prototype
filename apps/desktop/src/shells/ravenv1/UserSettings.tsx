@@ -41,6 +41,7 @@ import {
 } from "./SettingsScaffold";
 import { InfoTooltip, SegmentedChoice } from "./atoms";
 import { TRANSPORTS } from "./CallTransport";
+import { NOTIFICATION_PLACE } from "@/lib/notificationPlatform";
 import { isDesktopApp } from "@/lib/platform";
 import { chooseTransport, usePreferredTransport } from "@/lib/callTransport";
 import { cn } from "@/lib/utils";
@@ -648,7 +649,7 @@ function RavenMessagesSetting({ data }: { data: RavenShellData }) {
       <SettingsRows>
         <SettingsToggleRow
           label="Notes from Raven"
-          description={`Raven uses this to send you event invitations and their updates from your ${data.labels.treePlural.toLowerCase()}, and notes from the person who runs this server, such as planned maintenance. Turn it off and you won’t get any of these, including the admin’s. The Events switch only decides whether they also show as a Windows notification.`}
+          description={`Raven uses this to send you event invitations and their updates from your ${data.labels.treePlural.toLowerCase()}, and notes from the person who runs this server, such as planned maintenance. Turn it off and you won’t get any of these, including the admin’s. The Events switch only decides whether they also show as ${NOTIFICATION_PLACE}.`}
           checked={on}
           onChange={setOn}
         />
@@ -708,7 +709,7 @@ function AudioVideoSettings({ data, media, onNavigate }: { data: RavenShellData;
         </SettingsRows>
       </SettingsSection>
 
-      <SettingsSection title="Video smoothness" description="How much of this computer Raven uses to draw video. It does not change what you send to others.">
+      <SettingsSection title="Video smoothness" description="How much of this device Raven uses to draw video. It does not change what you send to others.">
         <SettingsRows>
           <SettingsChoice
             title="Efficient"

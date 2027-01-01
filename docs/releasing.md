@@ -69,7 +69,7 @@ A fresh install signs in to `https://mimir.rvn.bluehour.cloud` by default; `-Api
 
 ## Web app
 
-The app also runs in a browser, for iPhones: `https://updates.rvn.bluehour.cloud/app/`.
+The app also runs in a browser, for iPhones: `https://raven.bluehour.cloud/app/`.
 In Safari, Share → Add to Home Screen gives it an icon, a full screen and, if the person
 turns them on, notifications. On an iPhone others stop hearing you when the phone locks or
 Raven is in the background; chat is not affected. The `Web app`
@@ -282,7 +282,7 @@ An Intel build needs `nasm` (`brew install nasm`) for mozjpeg's SIMD code.
 
 ## The website
 
-`https://updates.rvn.bluehour.cloud/` says what Raven is (`/`), offers the downloads
+`https://raven.bluehour.cloud/` says what Raven is (`/`), offers the downloads
 (`/download/`) and explains how to start (`/guide/`). It is plain HTML, CSS and a little
 JavaScript in `apps/site`, with no build step, no outside requests and no cookies. The
 download page reads the current version from `latest.json`, so a release needs no change to

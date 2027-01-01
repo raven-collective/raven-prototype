@@ -152,7 +152,9 @@ async function download(job: Job, signal: AbortSignal) {
       }
       const body = await response.arrayBuffer().catch(() => null);
       const expected = response.headers.get(HASH_HEADER);
-      if (body && (!expected || expected === (await sha256(body)))) {
+      const sound = body && (!expected || expected === (await sha256(body)));
+      signal.throwIfAborted();
+      if (sound) {
         Object.assign(job.view, { state: "running", waitingFor: null });
         // As a Blob, the browser may move it out of memory.
         job.parts[index] = new Blob([body]);
@@ -186,6 +188,8 @@ async function run(job: Job) {
     }
   } catch (error) {
     if (abort.signal.aborted) return;
+    // The other chunks on their way would go on after this one gave up, and call it running again.
+    abort.abort(new DOMException("Failed", "AbortError"));
     const known = error && typeof error === "object" && "code" in error && "message" in error ? (error as Failure) : fail("io", "That didn’t work. Try again.");
     Object.assign(job.view, { state: "failed", error: { code: String(known.code), message: known.message }, bytesPerSecond: 0, waitingFor: null });
   } finally {

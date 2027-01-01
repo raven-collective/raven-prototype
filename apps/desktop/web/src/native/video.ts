@@ -226,13 +226,22 @@ function reconcile(): Promise<void> {
     for (const source of [...state.localSources]) {
       try {
         // A camera chosen before the call opens now that there is someone to send it to.
-        if (!sending.has(source.id)) useTrack(source, await openCamera(source.targetId, source.profile), null);
-        const entry = sending.get(source.id)!;
-        if (entry.published) continue;
+        if (!sending.has(source.id)) {
+          const track = await openCamera(source.targetId, source.profile);
+          // Turned off, or the call left, while the browser was asking: nothing may stay open.
+          if (!address || !state.localSources.includes(source)) {
+            track.stop();
+            continue;
+          }
+          useTrack(source, track, null);
+        }
+        const entry = sending.get(source.id);
+        if (!entry || entry.published) continue;
         if (!sender || senderHeld) {
           const token = await api.liveKitToken(address.nestId, "video");
           await connectSender(address.url || token.url, token.token, false);
         }
+        if (sending.get(source.id) !== entry) continue;
         await send(source, entry);
         setRuntime(source, { status: "running", error: null });
       } catch (error) {
@@ -455,13 +464,20 @@ registerCommands({
   video_list_windows: () => [],
   video_start_camera: async ({ cameraId, displayName, profile }: { cameraId: string; displayName: string; profile?: VideoQualityProfile }) => {
     // Outside a call the choice is kept and no camera is opened, as in the desktop app.
+    const nestId = address?.nestId;
     const track = viewer ? await openCamera(cameraId, profile ?? DEFAULT_VIDEO_PROFILE) : null;
+    // The call was left while the browser was asking: nothing may stay open.
+    if (address?.nestId !== nestId) {
+      track?.stop();
+      return answer();
+    }
     for (const source of state.localSources.filter((entry) => entry.kind === "camera")) await stopSource(source.id);
     addSource("camera", displayName || "Camera", cameraId, profile ?? DEFAULT_VIDEO_PROFILE, track, null);
     await reconcile();
     return answer();
   },
   video_start_display_share: async ({ withSystemAudio, profile }: { displayName: string; withSystemAudio: boolean; profile?: VideoQualityProfile }) => {
+    const nestId = address?.nestId;
     if (!viewer) throw new Error("Join the call first, then share your screen.");
     let stream: MediaStream;
     const quality = profile ?? DEFAULT_VIDEO_PROFILE;
@@ -469,6 +485,10 @@ registerCommands({
       stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: quality.fps }, width: { max: quality.width }, height: { max: quality.height } }, audio: withSystemAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, restrictOwnAudio: true } as MediaTrackConstraints : false });
     } catch (error) {
       throw captureError(error, "screen");
+    }
+    if (address?.nestId !== nestId) {
+      stream.getTracks().forEach((track) => track.stop());
+      return answer();
     }
     for (const source of state.localSources.filter((entry) => entry.kind !== "camera")) await stopSource(source.id);
     const [sound] = stream.getAudioTracks();

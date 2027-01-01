@@ -2,7 +2,7 @@
 // same commands with the same state and speaks the same way to LiveKit, so people in the
 // desktop app and in a browser hear each other in one room.
 
-import { LocalAudioTrack, type Participant, type RemoteParticipant, type RemoteTrack, type RemoteTrackPublication, Room, RoomEvent, Track } from "livekit-client";
+import { LocalAudioTrack, type Participant, type RemoteParticipant, type RemoteTrack, type RemoteTrackPublication, type Room, RoomEvent, Track } from "livekit-client";
 import {
   AUDIO_DEVICES_CHANGED_EVENT, AUDIO_METER_CHANGED_EVENT, AUDIO_STATE_CHANGED_EVENT,
   type AudioInputDevice, type AudioMixerState, type AudioOutputDevice, type AudioPresetDefinition, type AudioPresetTarget, type AudioProcessorKind,
@@ -18,7 +18,7 @@ import { emit, registerCommands } from "./bus";
 import { CueGate, renderCue } from "./cues";
 import { audioContext, CaptureStrip, readLevel, resumeAudio, TrackPlayer } from "./graph";
 import { joined, reportTransportOf } from "./transport";
-import { captureError, coalesced, lossFor, onWatchingChanged, readJson, serial, waitUntilOpened, watching, writeJson } from "./shared";
+import { captureError, closeRoomQuietly, coalesced, lossFor, newRoom, onWatchingChanged, readJson, serial, waitUntilOpened, watching, writeJson } from "./shared";
 
 const METER_MS = 120;
 const VOLUME_KEY = "raven.web.outputVolume";
@@ -371,7 +371,9 @@ function reconcileLocal(): Promise<void> {
           }
           continue;
         }
-        if (!capture || capture.key !== key) await startCapture(source, key);
+        // A microphone that has ended sends silence and never says so again.
+        const ended = source.sourceType === "microphone" && capture?.strip.raw.readyState === "ended";
+        if (!capture || ended || capture.key !== key) await startCapture(source, key);
         const current = captures.get(source.id);
         if (!current) continue;
         if (source.publishing && callActive && canPublish()) {
@@ -442,16 +444,13 @@ async function closeRoom() {
   const previous = room;
   room = null;
   held = false;
-  if (previous) {
-    previous.removeAllListeners();
-    await previous.disconnect().catch(() => undefined);
-  }
+  if (previous) await closeRoomQuietly(previous);
   forgetRoom();
 }
 
 async function connect(url: string, token: string, hold: boolean) {
   await closeRoom();
-  const next = new Room({ adaptiveStream: false, dynacast: false, webAudioMix: false });
+  const next = newRoom({ adaptiveStream: false, dynacast: false, webAudioMix: false });
   room = next;
   held = hold;
   receiving = true;

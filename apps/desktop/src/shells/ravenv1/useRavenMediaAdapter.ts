@@ -44,6 +44,7 @@ import {
   useVoiceActivity,
 } from "@/lib/speakingActivity";
 import { DEFAULT_NETWORK_ACTIVITY_SETTINGS, normalizeNetworkActivitySettings } from "./networkActivity";
+import { isWeb } from "@/lib/platform";
 import type { NetworkActivityCategory, NetworkActivityDirection, NetworkActivitySettings } from "./networkActivity";
 import {
   DEFAULT_SOUND_CUE_SETTINGS,
@@ -908,7 +909,8 @@ export function useRavenMediaAdapter(
     };
 
     window.addEventListener("pagehide", disconnectActiveNest);
-    window.addEventListener("beforeunload", disconnectActiveNest);
+    // A browser asks first when you close the tab during a call, and you may stay.
+    if (!isWeb) window.addEventListener("beforeunload", disconnectActiveNest);
 
     return () => {
       window.removeEventListener("pagehide", disconnectActiveNest);

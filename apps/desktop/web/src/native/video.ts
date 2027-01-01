@@ -2,7 +2,7 @@
 // watches (the user's own identity), and a second sends (`#video`), opened only once there
 // is a camera or a screen to send.
 
-import { type ConnectionQuality, LocalVideoTrack, type RemoteParticipant, type RemoteTrackPublication, Room, RoomEvent, Track, VideoPreset } from "livekit-client";
+import { type ConnectionQuality, LocalVideoTrack, type RemoteParticipant, type RemoteTrackPublication, type Room, RoomEvent, Track, VideoPreset } from "livekit-client";
 import { api } from "@/lib/api";
 import { stripSidecarIdentity } from "@/lib/mediaIdentity";
 import {
@@ -14,7 +14,7 @@ import { addSharedSound, removeSource } from "./audio";
 import { emit, registerCommands } from "./bus";
 import { setPicture, STREAM_BASE } from "./pictures";
 import { joined } from "./transport";
-import { captureError, clearWatching, coalesced, lossFor, serial, setWatching, waitUntilOpened, watching } from "./shared";
+import { captureError, clearWatching, closeRoomQuietly, coalesced, lossFor, newRoom, serial, setWatching, waitUntilOpened, watching } from "./shared";
 
 const WATCHING = "raven.watching";
 const REPORTS_WATCHING = "raven.reports_watching";
@@ -127,14 +127,12 @@ function forgetViewer() {
 }
 
 async function closeRoom(room: Room | null) {
-  if (!room) return;
-  room.removeAllListeners();
-  await room.disconnect(false).catch(() => undefined);
+  if (room) await closeRoomQuietly(room);
 }
 
 async function connectViewer(url: string, token: string, held: boolean) {
   const previous = viewer;
-  const room = new Room({ adaptiveStream: true, dynacast: false });
+  const room = newRoom({ adaptiveStream: true, dynacast: false });
   viewer = room;
   viewerHeld = held;
   forgetViewer();
@@ -185,7 +183,7 @@ function nestIdFrom(token: string) {
 
 async function connectSender(url: string, token: string, held: boolean) {
   const previous = sender;
-  const room = new Room({ dynacast: true });
+  const room = newRoom({ dynacast: true });
   sender = room;
   senderHeld = held;
   for (const entry of sending.values()) entry.published = null;

@@ -1,6 +1,6 @@
 // What the audio and video engines both need to know.
 
-import { DisconnectReason, type Room, RoomEvent } from "livekit-client";
+import { DisconnectReason, Room, RoomEvent, type RoomOptions } from "livekit-client";
 
 /** Ids of the people whose screen share is being watched. A share's sound plays only while it is. */
 export const watching = new Set<string>();
@@ -16,6 +16,28 @@ export function setWatching(userId: string, watched: boolean) {
 }
 export function clearWatching() {
   watching.clear();
+}
+
+const rooms = new Set<Room>();
+if (typeof window !== "undefined") window.addEventListener("pagehide", () => rooms.forEach((room) => void room.disconnect(false).catch(() => undefined)));
+
+/**
+ * A room whose microphone, camera and shared screen outlive it: the engines own those, and send
+ * the same ones again after a lost connection. LiveKit would stop them, and would hang up on
+ * "beforeunload", before the person has said whether they want to stay.
+ */
+export function newRoom(options: RoomOptions): Room {
+  const room = new Room({ ...options, stopLocalTrackOnUnpublish: false, disconnectOnPageLeave: false });
+  rooms.add(room);
+  room.on(RoomEvent.Disconnected, () => rooms.delete(room));
+  return room;
+}
+
+/** Closes a room without anyone hearing of it, and without stopping what it sent. */
+export async function closeRoomQuietly(room: Room) {
+  rooms.delete(room);
+  room.removeAllListeners();
+  await room.disconnect(false).catch(() => undefined);
 }
 
 export interface Loss { reason: string; recoverable: boolean; message: string }

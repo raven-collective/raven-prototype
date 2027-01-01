@@ -20,6 +20,7 @@ import { keepSame, keepSameEntries } from "@/lib/keepSame";
 import { retryTransient } from "@/lib/requestResilience";
 import { ApiError, type KnockReply, type NestDoor, type NestOutsideSettings, type ProfileKnockState, type TreeStatusSharing } from "@/lib/api";
 import { toast } from "@/components/ui/toast";
+import { isWeb } from "@/lib/platform";
 import { answerToast, answerUntil, knockAnswers, newKnockAnswers } from "./knockReplies";
 import { useActivitySharing } from "./useActivitySharing";
 
@@ -429,7 +430,8 @@ export function useRavenShellData(): RavenShellData {
       void api.presenceGoodbye().catch(() => undefined);
     };
     window.addEventListener("pagehide", goodbye);
-    window.addEventListener("beforeunload", goodbye);
+    // A browser asks first when you close the tab during a call, and you may stay.
+    if (!isWeb) window.addEventListener("beforeunload", goodbye);
     return () => {
       window.removeEventListener("pagehide", goodbye);
       window.removeEventListener("beforeunload", goodbye);

@@ -67,6 +67,9 @@ let saver: ((blob: Blob, name: string) => Promise<boolean>) | null = null;
 /** The Android app's own way of saving, set once at the start. */
 export const saveWith = (next: typeof saver) => { saver = next; };
 
+/** A phone's browser may only open its share sheet from a tap. The Android app saves without one. */
+export const savesFromTap = () => !saver && matchMedia("(pointer: coarse)").matches;
+
 /** Saves bytes the way this device does: the share sheet on a phone, a download elsewhere. */
 export async function saveBlob(blob: Blob, name: string): Promise<boolean> {
   if (saver) return saver(blob, name);

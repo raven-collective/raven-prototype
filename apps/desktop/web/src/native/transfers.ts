@@ -8,7 +8,7 @@ import { RAVEN_CLIENT_VERSION } from "@/lib/api";
 import type { PickedFile, Transfer, TransferAccount } from "@/lib/files/transfers";
 import { emit, headerJson, registerCommands } from "./bus";
 import { inCall } from "@/lib/inCall";
-import { pickFiles, saveBlob, store } from "./store";
+import { pickFiles, saveBlob, savesFromTap, store } from "./store";
 
 const PARALLEL_CHUNKS = 3;
 /** Kept for a reload as well as in memory. Larger files would fill a phone's storage. */
@@ -470,8 +470,8 @@ async function run(job: Job) {
       job.view.path = job.view.name;
       // It is safe here once it is kept. Otherwise only once it is saved.
       if (receiving(job) && job.kept) tellReceived(job);
-      // A phone may only open its share sheet from a tap, so there the card offers it.
-      if (!matchMedia("(pointer: coarse)").matches) await save(job);
+      job.view.unsaved = true;
+      if (!savesFromTap()) await save(job);
     }
   } catch (error) {
     if (abort.signal.aborted) return;
@@ -556,7 +556,10 @@ async function openSaved(id: string) {
 
 /** Saves a file that has arrived. One that was handed over is then no longer kept here. */
 async function save(job: Job) {
-  if (!(await saveBlob(job.file!, job.view.name)) || !receiving(job)) return;
+  if (!(await saveBlob(job.file!, job.view.name))) return;
+  job.view.unsaved = false;
+  tell(job, true);
+  if (!receiving(job)) return;
   tellReceived(job);
   await letGo(job.view.id);
 }

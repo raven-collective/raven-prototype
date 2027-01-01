@@ -40,6 +40,7 @@ describe("a file someone sent", () => {
   test("downloading, then saved", () => {
     expect(card("complete", { download: download() })).toMatchObject({ status: "Downloading · 25 MB of 100 MB", actions: ["pause", "cancel"] });
     expect(card("complete", { download: download({ state: "complete" }) })).toMatchObject({ status: "Saved · 100 MB", actions: ["open", "show"], progress: null });
+    expect(card("complete", { download: download({ state: "complete", unsaved: true }) })).toMatchObject({ status: "Ready to save · 100 MB", actions: ["open", "show"], progress: null });
     // What is saved is still there after the sender stopped or the message changed.
     expect(card("stopped", { download: download({ state: "complete" }) }).actions).toEqual(["open", "show"]);
   });

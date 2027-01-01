@@ -59,6 +59,8 @@ export interface Transfer {
   path: string | null;
   /** It goes straight to the other person and is not stored on the server. */
   handOver?: boolean;
+  /** It has arrived, and is saved once the person taps it. Only in a phone's browser. */
+  unsaved?: boolean;
 }
 
 export interface DownloadSettings {

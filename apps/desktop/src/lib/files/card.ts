@@ -3,7 +3,7 @@
 
 import type { ChatAttachment } from "../chat/types";
 import { isAndroid } from "@/mobileNative/platform";
-import { isAppleMobile, isWeb } from "@/lib/platform";
+import { isAppleMobile, isDesktopApp, isWeb } from "@/lib/platform";
 import { fileSize, isolated, progressText } from "./format";
 import type { Transfer } from "./transfers";
 
@@ -86,6 +86,12 @@ function transferCard(transfer: Transfer, label: string, waitingToStart: string,
   });
 }
 
+/** On a phone the file is saved from a tap, so until then it has only arrived. */
+function savedCard(size: string): FileCardState {
+  const waits = !isDesktopApp && matchMedia("(pointer: coarse)").matches;
+  return state(waits ? `Ready to save · ${size}` : `Saved · ${size}`, waits ? "Ready to save" : "Saved", ["open", "show"]);
+}
+
 /**
  * The card of a file in a sent message. The server's word on the file comes first; then
  * what this computer is sending, then what it is downloading or has saved.
@@ -102,7 +108,7 @@ export function fileCardState({
   download?: Transfer;
 }): FileCardState {
   const size = fileSize(attachment.size);
-  if (download?.state === "complete") return state(`Saved · ${size}`, "Saved", ["open", "show"]);
+  if (download?.state === "complete") return savedCard(size);
   if (attachment.fileState === "stopped") return state("Stopped before it was fully sent", "Stopped", download && download.state !== "failed" ? ["cancel"] : []);
   const arriving = attachment.fileState === "uploading";
   if (arriving && upload && upload.state !== "complete") return transferCard(upload, "Sending", "Waiting to send", "stop");
@@ -147,7 +153,7 @@ export function handOverCardState({
 }): FileCardState {
   const size = fileSize(attachment.size);
   const sender = isolated(senderName || "the sender");
-  if (download?.state === "complete") return state(`Saved · ${size}`, "Saved", ["open", "show"]);
+  if (download?.state === "complete") return savedCard(size);
   if (upload?.state === "failed" && attachment.fileState !== "received") return state(upload.error?.message || "That didn’t work.", "Stopped", [], { failed: true });
   if (attachment.fileState === "received") return state(`Received · ${size}`, "Received", []);
   if (attachment.fileState === "expired") return state("Not received in time", "Ended", download ? ["cancel"] : []);

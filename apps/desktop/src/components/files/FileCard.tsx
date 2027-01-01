@@ -9,6 +9,7 @@ import { HAND_OVER } from "@/lib/chat/attachments";
 import { fileCardState, handOverCardState, onlyShown, receiveLimit, speedNote, unsentFileCard, type FileAction, type FileCardState } from "@/lib/files/card";
 import { isolated, shortFileName } from "@/lib/files/format";
 import { canTransferFiles } from "@/lib/files/available";
+import { isDesktopApp } from "@/lib/platform";
 import { downloadId, transfers } from "@/lib/files/transfers";
 import { useTransfer } from "@/lib/files/useFiles";
 import { cn } from "@/lib/utils";
@@ -23,7 +24,8 @@ const ACTIONS: Record<FileAction, { label: string; icon: LucideIcon }> = {
   cancel: { label: "Cancel download", icon: X },
   stop: { label: "Stop sending", icon: X },
   open: { label: "Open", icon: ExternalLink },
-  show: { label: "Show in folder", icon: FolderOpen },
+  // A browser has no folder to show. There, and on a phone, it saves the file again.
+  show: isDesktopApp ? { label: "Show in folder", icon: FolderOpen } : { label: "Save", icon: Download },
 };
 
 /** Says a state once, when it changes. Never the moving numbers, and nothing for what was already there. */
@@ -118,7 +120,7 @@ export function FileCard({ conversationId, attachment, mine, senderName = "" }: 
   const [stopping, setStopping] = useState(false);
   const known = handOver ? handOverCardState({ attachment, mine, senderName, upload, download, limit: receiveLimit() }) : fileCardState({ attachment, mine, upload, download });
   const card = canTransferFiles ? known : onlyShown(known);
-  const canOpen = useCanOpen(download?.name ?? attachment.name ?? "", card.actions.includes("open"));
+  const canOpen = useCanOpen(download?.name ?? attachment.name ?? "", isDesktopApp && card.actions.includes("open"));
   const actions = canOpen ? card.actions : card.actions.filter((action) => action !== "open");
   // Pause, resume and retry are about whichever of the two the card is showing.
   const shown = card.actions.includes("stop") ? attachment.id : downloadId(attachment.id);

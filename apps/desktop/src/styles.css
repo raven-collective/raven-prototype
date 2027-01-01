@@ -938,6 +938,14 @@ textarea {
   border-width: 2px;
 }
 
+/* A phone's scrollbar floats over the list and keeps no room. */
+@media (pointer: coarse) {
+  .raven-side-scroll {
+    padding-right: 8px;
+    scrollbar-width: none;
+  }
+}
+
 /* Motion answers an action (open, confirm); nothing moves on its own. */
 @keyframes raven-fade-in {
   from {

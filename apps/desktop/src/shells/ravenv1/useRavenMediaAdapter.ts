@@ -1103,7 +1103,9 @@ export function useRavenMediaAdapter(
         aborted,
         last: Promise.resolve(),
         cancel: () => {
-          if (attempt.cancelled || attempt.committed) return;
+          // Over: it already failed. Taking the call apart makes a phone report that the call
+          // ended, and calling that a cancel would hide why it failed.
+          if (attempt.cancelled || attempt.committed || attempt.over) return;
           attempt.cancelled = true;
           abort();
         },
@@ -1237,7 +1239,7 @@ export function useRavenMediaAdapter(
 
   const cancelMediaJoin = useCallback(() => {
     const attempt = joinAttemptRef.current;
-    if (!attempt || attempt.cancelled || attempt.committed) return;
+    if (!attempt || attempt.cancelled || attempt.committed || attempt.over) return;
     attempt.cancel();
     // The teardown continues in the background; the call is already not "joining".
     setPhase((current) => (current === "joining" ? "idle" : current));

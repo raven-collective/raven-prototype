@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { fieldClassName } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { isWeb } from "@/lib/platform";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
@@ -203,14 +204,19 @@ export function ScreenSharePickerDialog({
       });
     videoCommands
       .listDisplays()
-      .then(setDisplays)
+      .then((found) => {
+        setDisplays(found);
+        if (isWeb && found[0]) setSelected({ kind: "screens", id: found[0].id });
+      })
       .catch(() => setDisplays([]));
   }, []);
 
   useEffect(() => {
     if (open) {
-      setTab("apps");
-      setWithAudio(true);
+      // A browser shows its own list after this, so there is nothing to choose here but the
+      // quality. Its sound can include this call, so it starts off.
+      setTab(isWeb ? "screens" : "apps");
+      setWithAudio(!isWeb);
       load();
     }
   }, [open, load]);
@@ -249,20 +255,20 @@ export function ScreenSharePickerDialog({
   return (
     <ModalShell
       title="Share your screen"
-      description="People in the call see only what you pick here."
+      description={isWeb ? "Your browser asks next which tab, window or screen to share." : "People in the call see only what you pick here."}
       onClose={() => onOpenChange(false)}
       widthClassName="max-w-3xl"
     >
-      <div className="mb-3 inline-flex rounded-control bg-background/60 p-0.5" role="tablist">
+      {isWeb ? null : <div className="mb-3 inline-flex rounded-control bg-background/60 p-0.5" role="tablist">
         <TabButton active={tab === "apps"} onClick={() => setTab("apps")} icon={<AppWindow className="h-4 w-4" />}>
           A window
         </TabButton>
         <TabButton active={tab === "screens"} onClick={() => setTab("screens")} icon={<Monitor className="h-4 w-4" />}>
           A whole screen
         </TabButton>
-      </div>
+      </div>}
 
-      {list === null ? (
+      {isWeb ? null : list === null ? (
         <LoadingRow label="Finding sources…" />
       ) : list.length === 0 ? (
         <div className="py-10 text-center text-small text-muted-foreground">
@@ -312,10 +318,10 @@ export function ScreenSharePickerDialog({
 
       <label className={cn("mt-4 flex items-center justify-between gap-4 rounded-card bg-secondary/50 px-4 py-2.5", !selectedAudioSupported && "opacity-55")}>
         <span className="min-w-0">
-          <span className="block text-body">{tab === "apps" ? "Share this app’s sound" : "Share this computer’s sound"}</span>
+          <span className="block text-body">{isWeb ? "Share its sound" : tab === "apps" ? "Share this app’s sound" : "Share this computer’s sound"}</span>
           <span className="block text-caption text-muted-foreground">
             {selectedAudioSupported
-              ? tab === "apps" ? "People hear what the app plays." : "People hear everything this computer plays."
+              ? isWeb ? "Works best with a browser tab. Some browsers share no sound." : tab === "apps" ? "People hear what the app plays." : "People hear everything this computer plays."
               : "Not available on this system."}
           </span>
         </span>
@@ -331,24 +337,24 @@ export function ScreenSharePickerDialog({
           if (seeded) setCustomDraft(seeded);
         }}
         onCustomDraftChange={setCustomDraft}
-        source={selectedSource}
+        source={isWeb ? undefined : selectedSource}
         summary={
-          output
+          output && !isWeb
             ? `Sent at ${output.width}×${output.height}, ${Math.round(profile.fps)} fps`
             : `Up to ${profile.width}×${profile.height} at ${Math.round(profile.fps)} fps`
         }
       />
 
       <div className="mt-5 flex items-center justify-between">
-        <Button variant="ghost" size="sm" onClick={load}>
+        {isWeb ? <span /> : <Button variant="ghost" size="sm" onClick={load}>
           <RefreshCw className="h-4 w-4" /> Refresh
-        </Button>
+        </Button>}
         <div className="flex gap-2">
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button disabled={!selected} onClick={confirm}>
-            Start sharing
+            {isWeb ? "Choose what to share" : "Start sharing"}
           </Button>
         </div>
       </div>

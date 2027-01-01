@@ -23,6 +23,8 @@ export const mobileNativeCommands = {
   requestPermission: (kind: CaptureKind, expectedEpoch: number) =>
     invoke<MobileNativeMediaState>("mobile_native_request_permission", { kind, expectedEpoch }),
   openSettings: () => invoke<void>("mobile_native_open_settings"),
+  /** Keep the connection open in the background, so knocks and messages arrive. */
+  stayReachable: (on: boolean) => invoke<boolean>("mobile_native_stay_reachable", { on }),
 };
 
 export function subscribeMobileNativeMediaState(onState: (state: MobileNativeMediaState) => void) {

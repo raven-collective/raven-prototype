@@ -1,3 +1,4 @@
+import { isDesktopApp } from "@/lib/platform";
 import { useEffect } from "react";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
@@ -10,7 +11,7 @@ const TOLD_KEY = "raven.passwordStoreTold";
  */
 export function PasswordStoreNotice({ signedIn, onOpenSystemCheck }: { signedIn: boolean; onOpenSystemCheck: () => void }) {
   useEffect(() => {
-    if (!signedIn || !api.passwordStoreFailed()) return;
+    if (!isDesktopApp || !signedIn || !api.passwordStoreFailed()) return;
     try {
       if (localStorage.getItem(TOLD_KEY)) return;
       localStorage.setItem(TOLD_KEY, "1");

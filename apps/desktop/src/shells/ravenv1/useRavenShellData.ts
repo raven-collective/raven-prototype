@@ -1,3 +1,4 @@
+import { followPush } from "@/lib/push";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, HomeState, isTransientNestUpdate, isUnauthorizedError, LauncherNest, NestDetails, NestLiveUpdate, PublicUser, ServerProperties, SessionSummary, SignUpRequest, TreeDetails, TreeJoinPolicy, TreeRole, TreeSearchResult, TreeVisibility } from "@/lib/api";
 import type { SavedAccount } from "@/lib/accounts";
@@ -1016,6 +1017,11 @@ export function useRavenShellData(): RavenShellData {
     const timer = window.setTimeout(() => void refresh().catch(() => undefined), delay);
     return () => window.clearTimeout(timer);
   }, [home, refresh]);
+
+  // The web app, where someone turned on notifications for when it is closed.
+  const signedInId = home?.user?.id;
+  const pushProperties = serverProperties.properties;
+  useEffect(() => (signedInId ? followPush(pushProperties) : undefined), [signedInId, pushProperties]);
 
   const next: RavenShellData = {
     user: home?.user ?? null,

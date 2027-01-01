@@ -18,6 +18,7 @@ import { parseCallVote, type CallVote } from "@/lib/callVote";
 import { normalizeApiServerUrl, uniqueServerUrls } from "@/lib/apiServerUrl";
 import type { WorkshopConfig, WorkshopPlaceKind, WorkshopProtocol, WorkshopShare } from "@/lib/workshopState";
 import { isAndroid } from "@/mobileNative/platform";
+import { isWeb, webDevice } from "./platform";
 
 const DEFAULT_API_BASE_URL = normalizeApiServerUrl(import.meta.env.VITE_RAVEN_API_URL ?? "http://127.0.0.1:6977");
 const API_SERVER_URL_KEY = "raven.apiServerUrl";
@@ -35,6 +36,17 @@ export const RAVEN_CLIENT_CAPABILITIES = [
 export interface CallPresence {
   state: UserPresenceState;
   reachability: UserReachability;
+}
+
+/** A browser's push address with the keys only it can open, and what to send there. */
+export interface PushSubscriptionInput {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  knocks: boolean;
+  messages: boolean;
+  messageText: boolean;
+  events: boolean;
 }
 
 export class ApiError extends Error {
@@ -1059,6 +1071,20 @@ export class ApiClient {
     return this.request<AccountDeletionState>("/v1/account/deletion");
   }
 
+  /** Which notifications this device gets while Raven is closed, and where they are sent. */
+  savePushSubscription(subscription: PushSubscriptionInput) {
+    return this.request<void>("/v1/push/subscription", { method: "PUT", body: JSON.stringify(subscription) });
+  }
+
+  deletePushSubscription() {
+    return this.request<void>("/v1/push/subscription", { method: "DELETE" });
+  }
+
+  /** Raven is on screen here, or no longer is: nothing is pushed to a device that shows it. */
+  setPushFront(front: boolean) {
+    return this.request<void>("/v1/push/front", { method: "POST", body: JSON.stringify({ front }), keepalive: !front });
+  }
+
   deleteAccount(input: { password: string; confirmUsername: string; messages: "erase" | "keep" }) {
     return this.request<void>("/v1/account/delete", { method: "POST", body: JSON.stringify(input) });
   }
@@ -1918,6 +1944,12 @@ function isCompatibilityGatedPath(path: string) {
 
 /** Names this client in the account's session list. */
 function setClientDeviceHeaders(headers: Headers) {
+  if (isWeb) {
+    const { os, device } = webDevice();
+    headers.set("X-Raven-OS", os);
+    headers.set("X-Raven-Device", device);
+    return;
+  }
   headers.set("X-Raven-OS", isAndroid ? "Android" : desktopOS());
   headers.set("X-Raven-Device", isAndroid ? "Raven Android" : "Raven Desktop");
 }

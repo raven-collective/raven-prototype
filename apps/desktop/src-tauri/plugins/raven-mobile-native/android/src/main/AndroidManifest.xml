@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <application android:networkSecurityConfig="@xml/raven_network_security">
@@ -13,5 +15,13 @@
             android:name="app.raven.mobilenative.RavenCallService"
             android:foregroundServiceType="microphone|camera"
             android:exported="false" />
+        <service
+            android:name="app.raven.mobilenative.RavenReachService"
+            android:foregroundServiceType="specialUse"
+            android:exported="false">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the person's own connection to their Raven server open, so knocks and messages arrive without a third-party push service. Off until they turn it on." />
+        </service>
     </application>
 </manifest>

@@ -113,7 +113,7 @@ export function LinkPreviewCard({
             type="button"
             aria-label="Remove preview"
             onClick={onRemove}
-            className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-background/70 text-muted-foreground opacity-0 backdrop-blur-md transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/card:opacity-100"
+            className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-background/70 text-muted-foreground opacity-0 backdrop-blur-md transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/card:opacity-100 [@media(hover:none)]:opacity-100"
           >
             <X className="h-3.5 w-3.5" />
           </button>

@@ -17,7 +17,7 @@ export interface CallHostEvents {
 export interface CallHost {
   /** Open OS call ownership before local capture starts for a user-initiated join.
    * Reconnects do not call it, so they cannot revive a call the host ended. */
-  beginCall: () => Promise<void>;
+  beginCall: (call?: { listenOnly: boolean }) => Promise<void>;
   /** Release OS call ownership at a real end of the call, before engine teardown. */
   endCall: () => Promise<void>;
   /** Ask for capture permission when the user acts. Resolves to false when denied. */

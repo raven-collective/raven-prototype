@@ -20,6 +20,9 @@ pub const APP_COMMANDS: &[&str] = &[
     "mobile_native_end_call",
     "mobile_native_request_permission",
     "mobile_native_open_settings",
+    "mobile_native_notify",
+    "mobile_native_stay_reachable",
+    "mobile_native_save",
     "secret_get",
     "secret_set",
     "secret_delete",
@@ -198,6 +201,7 @@ pub const APP_COMMANDS: &[&str] = &[
 pub const MAIN_ONLY: &[&str] = &[
     "mobile_native_begin_call",
     "mobile_native_request_permission",
+    "mobile_native_save",
     "secret_get",
     "secret_set",
     "secret_delete",

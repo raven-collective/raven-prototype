@@ -63,9 +63,10 @@ export function TreeSettingsNav({
 }: {
   details: TreeDetails;
   data: RavenShellData;
-  section: TreeSettingsSection;
+  /** The open page. None on a phone, where the list is a screen of its own. */
+  section: TreeSettingsSection | undefined;
   onSelect: (section: TreeSettingsSection) => void;
-  onBack: () => void;
+  onBack?: () => void;
 }) {
   const treeLabel = data.labels.treeSingular.toLowerCase();
   const groups: SettingsCategoryGroup[] = [

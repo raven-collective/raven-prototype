@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
+import { isDesktopApp } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { ArrowDownToLine, Bell, ChevronLeft, ChevronRight, Copy, Minus, Settings, Square, X } from "lucide-react";
 import type { RavenShellData, RavenView } from "./state";
@@ -94,7 +95,7 @@ export function BareTopBar({ title = "Raven" }: { title?: string }) {
   );
 }
 
-function ReachingYouButton({ data, onNavigate }: { data: RavenShellData; onNavigate: (view: RavenView) => void }) {
+export function ReachingYouButton({ data, large = false, onNavigate }: { data: RavenShellData; /** Sized for a thumb. */ large?: boolean; onNavigate: (view: RavenView) => void }) {
   const [open, setOpen] = useState(false);
   const count = data.pending.length;
   return (
@@ -105,16 +106,17 @@ function ReachingYouButton({ data, onNavigate }: { data: RavenShellData; onNavig
             type="button"
             aria-label={count ? `${count} reaching you` : "Reaching you"}
             className={cn(
-              "raven-no-drag relative mr-1 flex h-7 w-7 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
+              "raven-no-drag relative flex items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground",
+              large ? "h-10 w-10" : "mr-1 h-7 w-7",
               open && "bg-secondary text-foreground",
             )}
           >
-            <Bell className="h-4 w-4" />
-            {count > 0 ? <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-foreground" /> : null}
+            <Bell className={large ? "h-5 w-5" : "h-4 w-4"} />
+            {count > 0 ? <span className={cn("absolute rounded-full bg-foreground", large ? "right-2 top-2 h-2 w-2" : "right-1 top-1 h-1.5 w-1.5")} /> : null}
           </button>
         </PopoverTrigger>
       </Tooltip>
-      <PopoverContent align="end" className="raven-no-drag w-[380px] p-2">
+      <PopoverContent align="end" className="raven-no-drag w-[min(380px,calc(100vw-1rem))] p-2">
         <div className="px-2 pb-1.5 pt-1 text-small font-medium">Reaching you</div>
         {count > 0 ? (
           <PendingList data={data} onNavigate={onNavigate} onAfterAction={() => setOpen(false)} surface="popover" />
@@ -208,6 +210,8 @@ function useTrafficLightInset(): boolean {
 
 /** Minimize, maximize and close, drawn by Raven where the system draws none (not macOS). */
 function WindowCaptionControls() {
+  // A browser tab and a phone have their own.
+  if (!isDesktopApp) return null;
   if (nativeWindowControls) return null;
   return <DrawnCaptionControls />;
 }
@@ -313,7 +317,7 @@ function CaptionButton({
 }
 
 function handleCaptionMouseDown(event: MouseEvent<HTMLElement>) {
-  if (event.button !== 0) return;
+  if (!isDesktopApp || event.button !== 0) return;
   const target = event.target;
   if (!(target instanceof HTMLElement) || isInteractiveCaptionTarget(target)) return;
   const appWindow = currentTauriWindow();
@@ -335,7 +339,7 @@ const maximizeIsFullScreen = isMac;
 // macOS draws the real red, yellow and green buttons over the top bar's left end
 // (titleBarStyle "Overlay" in tauri.macos.conf.json). They keep working in full screen,
 // where macOS shows them in the title bar it slides down from the top of the screen.
-const nativeWindowControls = isMac;
+const nativeWindowControls = isMac && isDesktopApp;
 
 /** Maximizes or restores the window (full screen on macOS); resolves to the new state. */
 async function toggleWindowMaximize(appWindow: ReturnType<typeof getCurrentWindow>): Promise<boolean> {

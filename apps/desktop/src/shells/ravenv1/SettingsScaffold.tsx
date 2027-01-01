@@ -30,9 +30,10 @@ export function SettingsNav({
 }: {
   title: string;
   backLabel: string;
-  onBack: () => void;
+  /** Left out on a phone, whose header has Back. */
+  onBack?: () => void;
   groups: SettingsCategoryGroup[];
-  activeId: string;
+  activeId: string | undefined;
   onSelect: (id: string) => void;
   /** A search field under the title. */
   search?: ReactNode;
@@ -42,14 +43,14 @@ export function SettingsNav({
   return (
     <nav aria-label={title} className="flex min-h-0 flex-col">
       <div className="shrink-0 px-2 pb-2 pt-1">
-        <button
+        {onBack ? <button
           type="button"
           onClick={onBack}
           className="flex h-9 w-full items-center gap-1.5 rounded-control px-2 text-left text-small text-muted-foreground transition-colors hover:bg-secondary/60 hover:text-foreground"
         >
           <ChevronLeft className="h-4 w-4" />
           {backLabel}
-        </button>
+        </button> : null}
         <div className="truncate px-2 pt-3 text-title font-semibold">{title}</div>
         {search ? <div className="pt-3">{search}</div> : null}
       </div>
@@ -66,6 +67,7 @@ export function SettingsNav({
                   aria-current={category.id === activeId ? "page" : undefined}
                   className={cn(
                     "flex h-9 w-full items-center gap-2.5 rounded-control px-2 text-left text-small transition-colors",
+                    !onBack && "h-11 text-body",
                     category.id === activeId ? "bg-secondary font-medium text-foreground" : "text-muted-foreground hover:bg-secondary/60 hover:text-foreground",
                   )}
                 >
@@ -93,7 +95,7 @@ export function SettingsPage({
 }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable_both-edges]">
-      <div className="mx-auto w-full max-w-[680px] px-8 py-8">
+      <div className="mx-auto w-full max-w-[680px] px-4 py-6 sm:px-8 sm:py-8">
         <h1 className="text-title font-semibold">{title}</h1>
         {description ? <p className="mt-1 text-small text-muted-foreground">{description}</p> : null}
         <div className="mt-6 space-y-8">{children}</div>

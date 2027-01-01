@@ -2,8 +2,7 @@ import { serverTakesFiles } from "@/lib/files/limits";
 import { useTransferConnection } from "@/lib/files/useFiles";
 import { capabilitiesOf } from "@/lib/permissions";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { AlertTriangle, Hand, Loader2, LogOut, Settings, WifiOff } from "lucide-react";
-import { Avatar } from "@/components/ui/avatar";
+import { AlertTriangle, Loader2, LogOut, Settings, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PasswordStoreNotice } from "@/components/PasswordStoreNotice";
 import { WebmProblemNotice } from "@/components/library/WebmProblemNotice";
@@ -26,8 +25,10 @@ import { useRavenShellData } from "./ravenv1/useRavenShellData";
 import { useRavenMediaAdapter } from "./ravenv1/useRavenMediaAdapter";
 import { useOutsideReport } from "./ravenv1/useOutsideReport";
 import { useNestEntry } from "./ravenv1/useNestEntry";
-import { useEntryToasts } from "./ravenv1/useEntryToasts";
-import { connectedPeerIds } from "@/lib/callArrivals";
+import { ArrivalToasts } from "./ravenv1/ArrivalToasts";
+import { useBrowserHistory } from "./ravenv1/useBrowserHistory";
+import { subscribeOpenRequests } from "@/mobileNative/openRequests";
+import type { CallHost } from "@/lib/callHost";
 import { useDeafenedPeople } from "./ravenv1/useDeafenedPeople";
 import { useMessageNotifications } from "./ravenv1/useMessageNotifications";
 import { listenOnlyIn } from "./ravenv1/ownAccess";
@@ -35,7 +36,6 @@ import { useLostRoom } from "./ravenv1/useLostRoom";
 import { useOutsideNotice } from "./ravenv1/useOutsideNotice";
 import { RoomSettingsHost } from "./ravenv1/views/RoomSettingsDialog";
 import { useChat } from "./ravenv1/useChat";
-import { audioCommands } from "@/lib/audio";
 import { useRavenUpdater } from "@/lib/updater";
 import { manageEventSubscription } from "@/lib/thumbnailToolbar";
 import { subscribeTrayActions } from "@/lib/tray";
@@ -43,14 +43,13 @@ import type { RavenUpdater } from "@/lib/updater";
 import type { RavenShellData } from "./ravenv1/state";
 import type { RavenMediaAdapterState } from "./ravenv1/useRavenMediaAdapter";
 import { resolveUserSettingsSection, UserSettingsNav, UserSettingsView, type UserSettingsSection } from "./ravenv1/UserSettings";
-import { api } from "@/lib/api";
 import { accountsOffered } from "@/lib/invites";
 import { ChoosePassword, ShellLogin } from "./ravenv1/SignIn";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { takeNestToRejoin } from "@/lib/crashRecovery";
 import { RegionFallback } from "./ravenv1/RegionFallback";
 
-export function RavenShellV1() {
+export function RavenShellV1({ callHost }: { callHost?: CallHost } = {}) {
   const [history, setHistory] = useState<{ entries: RavenView[]; index: number }>({ entries: [{ kind: "home" }], index: 0 });
   const [recoverySettings, setRecoverySettings] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem("raven.sidebarCollapsed") === "true");
@@ -71,6 +70,7 @@ export function RavenShellV1() {
     presenceReachability: data.presence?.reachability,
     localUserId: data.user?.id,
     listenOnlyIn: (nestId) => listenOnlyIn(data, nestId),
+    callHost,
   });
   const entry = useNestEntry(data.joinNest, media.joinMediaSession, media.cancelMediaJoin, data.serverProperties.properties.heldNestEntry);
   const callNestId = media.phase === "connected" && !media.reconnecting ? media.activeNestId : null;
@@ -119,29 +119,8 @@ export function RavenShellV1() {
     })();
   }, [readyToRejoin, joinNestForRejoin, joinMediaForRejoin]);
 
-  // Heads-up for the room this client is in: a short chime per arrival.
-  const activeEntryNotices = useMemo(
-    () => data.entryNotices.filter((notice) => notice.nestId === media.activeNestId),
-    [data.entryNotices, media.activeNestId],
-  );
-  const chimedNoticesRef = useRef<Set<string>>(new Set());
-  useEffect(() => {
-    const current = new Set(activeEntryNotices.map((notice) => `${notice.actorId}:${notice.receivedAt}`));
-    for (const key of current) {
-      if (chimedNoticesRef.current.has(key)) continue;
-      void audioCommands.playUiSound("knock").catch(() => undefined);
-    }
-    chimedNoticesRef.current = current;
-  }, [activeEntryNotices]);
-  // The toast keeps people inside told until the joiner is really here: the same
-  // "connected" the room view and the overlay use.
   const activeSession = media.activeNestId ? data.getActiveSession(media.activeNestId) : null;
   useDeafenedPeople(activeSession);
-  const activeConnectedPeers = useMemo(
-    () => connectedPeerIds({ session: activeSession, audioState: media.audioState, videoState: media.videoState }),
-    [activeSession, media.audioState, media.videoState],
-  );
-  const entryToasts = useEntryToasts(activeEntryNotices, activeConnectedPeers);
   const view = history.entries[history.index] ?? { kind: "home" };
   useMessageNotifications(chat, data, view);
   // Home's "Pick up" and the order of its trees come from the last nest and tree looked at.
@@ -158,6 +137,7 @@ export function RavenShellV1() {
   useEffect(() => {
     if (callVoteElsewhere) toast({ title: callVoteHeadlineText, description: "Open the call to see it." });
   }, [callVote?.id, callVoteElsewhere]); // eslint-disable-line react-hooks/exhaustive-deps
+  useBrowserHistory(history.index, (index) => setHistory((current) => ({ ...current, index: Math.min(index, current.entries.length - 1) })));
   const canGoBack = history.index > 0;
   const canGoForward = history.index < history.entries.length - 1;
 
@@ -275,6 +255,9 @@ export function RavenShellV1() {
     },
     [],
   );
+
+  // A tapped notification of the web app.
+  useEffect(() => subscribeOpenRequests(navigate), [navigate]);
 
   const openSystemCheck = useCallback(() => navigate({ kind: "settings", section: "system-check" }), [navigate]);
 
@@ -475,26 +458,7 @@ export function RavenShellV1() {
       </div>
 
       <ErrorBoundary name="arrival notices" fallback={() => null}>
-      {entryToasts.length > 0 ? (
-        <div className="pointer-events-none fixed bottom-[76px] left-1/2 z-[70] flex -translate-x-1/2 flex-col items-center gap-2" role="status" aria-live="polite">
-          {entryToasts.map(({ notice, phase }) => (
-            <div
-              key={`${notice.actorId}:${notice.receivedAt}`}
-              className="flex animate-pop-in items-center gap-2.5 rounded-full bg-popover py-1.5 pl-1.5 pr-4 text-small text-popover-foreground shadow-raised"
-            >
-              <Avatar name={notice.actorName} person={notice.actorId} src={api.userAvatarUrl(notice.actorId)} className="h-6 w-6" />
-              <span>
-                <span className="font-medium">{notice.actorName}</span> {phase === "connecting" ? "is connecting…" : "is about to join"}
-              </span>
-              {phase === "connecting" ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
-              ) : (
-                <Hand className="h-3.5 w-3.5 text-muted-foreground" />
-              )}
-            </div>
-          ))}
-        </div>
-      ) : null}
+        <ArrivalToasts data={data} media={media} className="bottom-[76px]" />
       </ErrorBoundary>
 
       <ErrorBoundary name="dock" fallback={(retry) => <RegionFallback compact onRetry={retry} onLeave={leaveFromFallback} />}>

@@ -104,7 +104,7 @@ export function useSettingsSearch({
           <X className="h-3.5 w-3.5" />
         </button>
       ) : (
-        <kbd className="rounded-chip bg-secondary px-1.5 text-caption text-subtle">{isMac ? "⌘F" : "Ctrl F"}</kbd>
+        <kbd className="[@media(hover:none)]:hidden rounded-chip bg-secondary px-1.5 text-caption text-subtle">{isMac ? "⌘F" : "Ctrl F"}</kbd>
       )}
     </div>
   );

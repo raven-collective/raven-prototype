@@ -1,16 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { handCueStep, INITIAL_HAND_CUE_STATE } from "@/lib/soundCues";
-import { raisedHandSupported } from "@/lib/callState";
 import { audioCommands } from "@/lib/audio";
 import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -34,7 +30,7 @@ import { subscribePipReturn } from "@/lib/pictureInPicture";
 import { mediaHotkeyCommands, subscribeMediaHotkeys, type MediaHotkeySettings } from "@/lib/mediaHotkeys";
 import { headsetCallModeView } from "@/lib/headsetCallMode";
 import { useTalkingWhileMuted } from "@/lib/mutedSpeech";
-import { accessReason, callLimit, limitNotice, LISTEN_ONLY_TITLE, type CallLimit } from "@/lib/roomAccessView";
+import { accessReason, LISTEN_ONLY_TITLE } from "@/lib/roomAccessView";
 import { ownVoiceAccess } from "./ownAccess";
 import {
   manageEventSubscription,
@@ -52,7 +48,6 @@ import {
   previewOutputVolume,
   volumeAfterKey,
 } from "@/lib/outputVolume";
-import { accountCaption, type SavedAccount } from "@/lib/accounts";
 import { api } from "@/lib/api";
 import { useAvatarVersions } from "@/lib/avatarVersions";
 import { focusPanelOnOpen } from "@/lib/focusHandoff";
@@ -60,11 +55,8 @@ import { personStyle } from "@/lib/personColor";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/toast";
 import { type VideoQualityProfileId } from "@/lib/video";
-import { Activity, AlertTriangle, ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronUp, Coffee, Hand, HeadphoneOff, Headphones, Loader2, Mic, MicOff, MonitorPause, MonitorUp, PhoneOff, Settings, SignalLow, SlidersHorizontal, Smile, UserPlus, UserRound, Video, VideoOff, LogOut } from "lucide-react";
-import { activityLine, statusClearsLine } from "@/lib/status";
-import { revealSettingsItem } from "./settingsSearch";
-import { StatusDialog } from "./StatusDialog";
-import { AccountSummary, ElapsedTime, InfoTooltip, LiveDot, PresenceDot } from "./atoms";
+import { Activity, AlertTriangle, ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronUp, Hand, HeadphoneOff, Headphones, Loader2, Mic, MicOff, MonitorPause, MonitorUp, PhoneOff, Settings, SignalLow, SlidersHorizontal, Video, VideoOff } from "lucide-react";
+import { ElapsedTime, InfoTooltip, LiveDot } from "./atoms";
 import { displayNameFor, PRESENCE, presenceFromApi, SELECTABLE_PRESENCES, type RavenShellData, type RavenView } from "./state";
 import type { ChatStore } from "@/lib/chat/store";
 import { pendingTarget } from "./Inbox";
@@ -104,6 +96,8 @@ import {
   type SendQualityReading,
 } from "./sendQuality";
 import { DockEntry } from "./DockEntry";
+import { YouMenu } from "./YouMenu";
+import { useCallNotices } from "./useCallNotices";
 import type { NestEntryController } from "./useNestEntry";
 
 const SIGNED_OUT_CALL_SNAPSHOT = {
@@ -118,12 +112,6 @@ const SIGNED_OUT_CALL_SNAPSHOT = {
   deafenPending: false,
   leavePending: false,
 };
-
-/** How long a limit has to hold before it is named (see `limitSettles`). */
-const LIMIT_SETTLE_MS = 1500;
-
-/** What the switch confirm is about to do once the call has been left. */
-type PendingSwitch = { kind: "switch"; account: SavedAccount } | { kind: "add" } | null;
 
 const TRAY_PRESENCES = SELECTABLE_PRESENCES.map((id) => ({ id, label: PRESENCE[id].label }));
 
@@ -152,8 +140,6 @@ export function DeviceDock({
   const [screenPickerOpen, setScreenPickerOpen] = useState(false);
   const [arranging, setArranging] = useState(false);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-  const [pendingSwitch, setPendingSwitch] = useState<PendingSwitch>(null);
-  const [statusOpen, setStatusOpen] = useState(false);
   const confirmLeave = useConfirmLeave();
   const mediaRef = useRef(media);
   const alwaysJoinMutedRef = useRef(data.preferences.alwaysJoinMuted);
@@ -187,7 +173,6 @@ export function DeviceDock({
   const activeDetails = media.activeNestId ? data.getNestDetails(media.activeNestId) : undefined;
   const activeSession = media.activeNestId ? data.getActiveSession(media.activeNestId) ?? null : null;
   const activeNest = media.activeNestId ? data.getNest(media.activeNestId) : undefined;
-  const selfName = data.user ? displayNameFor(data.user) : "You";
   const networkActivity = useNetworkActivity(media.activeNestId != null, media.networkActivity);
   const sendQuality = useSendQuality(media.phase === "connected" && media.activeNestId != null);
   const connected = media.phase === "connected" && media.activeNestId != null;
@@ -195,18 +180,6 @@ export function DeviceDock({
   const pendingNestId = entry.enteringNestId !== media.activeNestId ? entry.enteringNestId : null;
   const pendingName = pendingNestId ? data.getNest(pendingNestId)?.name ?? data.labels.nestSingular : "";
 
-  // A soft note when someone else raises their hand. Lowering is silent, and hands already
-  // up when you arrive are not news.
-  const handCueRef = useRef(INITIAL_HAND_CUE_STATE);
-  const othersRaised = useMemo(() => {
-    if (!connected || !activeSession || !raisedHandSupported(activeSession)) return null;
-    return new Set(activeSession.participants.filter((participant) => participant.userId !== data.user?.id && (participant.handOrder ?? 0) > 0).map((participant) => participant.userId));
-  }, [activeSession, connected, data.user?.id]);
-  useEffect(() => {
-    const { state, cue } = handCueStep(handCueRef.current, { nestId: connected ? media.activeNestId : null, raised: othersRaised });
-    handCueRef.current = state;
-    if (cue) void audioCommands.playSoundCue("handRaised").catch(() => undefined);
-  }, [connected, media.activeNestId, othersRaised]);
   const signedIn = Boolean(data.user);
   // "You're muted" once per mute: the dock callout and the voice overlay show the same signal.
   const talkingWhileMuted = useTalkingWhileMuted(
@@ -222,31 +195,8 @@ export function DeviceDock({
     if (pushToTalkError) toast({ title: "Push to talk can’t read your key", description: `Nobody can hear you. ${pushToTalkError}`, tone: "error" });
   }, [pushToTalkError]);
 
-  // Told once, when it changes. Joining while already limited shows in the dock instead.
-  const { localListenOnly, localServerMuted, localServerDeafened } = media;
-  const limit = callLimit({ listenOnly: localListenOnly, muted: localServerMuted, deafened: localServerDeafened });
-  // LiveKit says at once that publishing was taken away or given back; why follows when the
-  // call is fetched again. With room access both have to be in before naming a reason.
-  const limitSettles = Boolean(media.activeNestId && ownVoiceAccess(data, media.activeNestId));
-  const toldLimitRef = useRef<CallLimit | null>(null);
-  useEffect(() => {
-    if (!connected || toldLimitRef.current === null) {
-      toldLimitRef.current = connected ? limit : null;
-      return;
-    }
-    if (limit === toldLimitRef.current) return;
-    const tell = () => {
-      const notice = limitNotice(toldLimitRef.current ?? "none", limit);
-      toldLimitRef.current = limit;
-      if (notice) toast(notice);
-    };
-    if (!limitSettles) {
-      tell();
-      return;
-    }
-    const timer = window.setTimeout(tell, LIMIT_SETTLE_MS);
-    return () => window.clearTimeout(timer);
-  }, [connected, limit, limitSettles]);
+  const { localListenOnly } = media;
+  useCallNotices(data, media);
 
   // What a hotkey, the overlay, the tray and the taskbar buttons answer where you may only listen.
   const tellListenOnly = useCallback(() => {
@@ -681,158 +631,11 @@ export function DeviceDock({
   );
   const leaveName = activeNest?.name ?? data.labels.nestSingular.toLowerCase();
 
-  // Switching reloads the page, so a call is left first. Outside a call it is immediate.
-  const requestSwitch = (next: NonNullable<PendingSwitch>) => {
-    if (media.activeNestId) setPendingSwitch(next);
-    else runSwitch(next);
-  };
-  const runSwitch = (next: NonNullable<PendingSwitch>) => {
-    if (next.kind === "switch") data.switchAccount(next.account);
-    else data.addAccount();
-  };
-  const confirmSwitch = async () => {
-    const next = pendingSwitch;
-    setPendingSwitch(null);
-    if (!next) return;
-    try {
-      await media.leaveMediaSession();
-    } catch (error) {
-      toast({
-        title: `Couldn’t leave ${leaveName}`,
-        description: error instanceof Error ? error.message : typeof error === "string" ? error : undefined,
-        tone: "error",
-      });
-      return;
-    }
-    runSwitch(next);
-  };
-  const ownLine = data.status?.text ?? "";
-  const ownActivity = activityLine(data.status);
-  const ownCaption = presence === "invisible" && (ownLine || data.status?.emoji || ownActivity)
-    ? "Hidden while you’re Invisible"
-    : ownLine || data.status?.emoji
-      ? [ownActivity && `And “${ownActivity}”`, statusClearsLine(data.status?.clearsAt, new Date())].filter(Boolean).join(" · ")
-      : ownActivity
-        ? `Others see “${ownActivity}”`
-        : "";
-  const pendingSwitchName = pendingSwitch?.kind === "switch"
-    ? pendingSwitch.account.displayName || pendingSwitch.account.username
-    : "";
-
   return (
     <>
       <footer className="grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 px-3">
         <div className="flex min-w-0 items-center justify-self-start">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label={`${selfName}, ${PRESENCE[presence].label}. Change how you appear`}
-                className="flex h-11 min-w-0 max-w-[240px] items-center gap-2.5 rounded-card pl-1.5 pr-3 text-left transition-colors hover:bg-secondary data-[state=open]:bg-secondary"
-              >
-                <span className="relative shrink-0">
-                  <Avatar name={selfName} person={data.user?.id} src={data.user ? api.userAvatarUrl(data.user.id, data.user.updatedAt) : undefined} className="h-8 w-8" />
-                  <PresenceDot presence={presence} avatarBadge surface="canvas" className="absolute -bottom-px -right-px" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block truncate text-small font-medium">{selfName}</span>
-                  <span className="block truncate text-caption text-muted-foreground">{PRESENCE[presence].label}</span>
-                </span>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" align="start" className="w-[260px]">
-              <DropdownMenuLabel>How you appear</DropdownMenuLabel>
-              {SELECTABLE_PRESENCES.map((value) => (
-                <DropdownMenuItem key={value} onSelect={() => void data.setPresence(value).catch(() => undefined)}>
-                  <span className="flex w-4 justify-center"><PresenceDot presence={value} surface="popover" /></span>
-                  <span className="flex-1">{PRESENCE[value].label}</span>
-                  {value === presence ? <Check className="text-foreground" /> : null}
-                </DropdownMenuItem>
-              ))}
-              {data.statusSupported ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => setStatusOpen(true)}>
-                    <span className="flex w-4 justify-center">
-                      {data.status?.emoji ? <span className="text-small leading-none">{data.status.emoji}</span> : <Smile className="h-3.5 w-3.5 text-muted-foreground" />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{ownLine || (data.status?.emoji ? "Your status" : "Set a status…")}</span>
-                      {ownCaption ? <span className="block truncate text-caption text-muted-foreground">{ownCaption}</span> : null}
-                    </span>
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-              {connected && media.awaySupported ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => void media.setAway(!media.localAway)}>
-                    <span className="flex w-4 justify-center"><Coffee className="h-3.5 w-3.5 text-muted-foreground" /></span>
-                    <span className="flex-1">
-                      <span className="block">Back in a bit</span>
-                      <span className="block text-caption text-muted-foreground">
-                        {media.localAway ? "Everyone here sees it until you talk or unmute." : "Tell everyone here. It clears when you talk or unmute."}
-                      </span>
-                    </span>
-                    {media.localAway ? <Check className="text-foreground" /> : null}
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-              <DropdownMenuSeparator />
-              <DropdownMenuSub>
-                <DropdownMenuSubTrigger>
-                  <ArrowLeftRight className="text-muted-foreground" />
-                  Switch account
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent className="w-[280px]">
-                  {data.savedAccounts.map((account) => {
-                    const active = account.serverUrl === api.getBaseUrl() && account.sessionId === api.getSessionId();
-                    const name = account.displayName || account.username;
-                    return (
-                      <div key={`${account.serverUrl}|${account.sessionId}`} className="group flex items-center">
-                        <DropdownMenuItem
-                          className="min-w-0 flex-1"
-                          onSelect={() => { if (!active) requestSwitch({ kind: "switch", account }); }}
-                        >
-                          <AccountSummary account={account} accounts={data.savedAccounts} active={active} />
-                          {active ? <Check className="text-foreground" /> : null}
-                        </DropdownMenuItem>
-                        {active ? null : (
-                          <DropdownMenuItem
-                            className="w-8 shrink-0 justify-center px-0 text-muted-foreground opacity-0 focus:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
-                            aria-label={`Sign out of ${name} on ${accountCaption(account, data.savedAccounts).server}`}
-                            title="Sign out"
-                            onSelect={() => void data.forgetAccount(account).catch(() => undefined)}
-                          >
-                            <LogOut />
-                          </DropdownMenuItem>
-                        )}
-                      </div>
-                    );
-                  })}
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => requestSwitch({ kind: "add" })}>
-                    <UserPlus className="text-muted-foreground" />
-                    Add an account
-                  </DropdownMenuItem>
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-              {data.user ? (
-                <DropdownMenuItem onSelect={() => onNavigate({ kind: "user", id: data.user!.id })}>
-                  <UserRound className="text-muted-foreground" />
-                  Your profile
-                </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuItem onSelect={() => onNavigate({ kind: "settings" })}>
-                <Settings className="text-muted-foreground" />
-                Settings
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={data.logout}>
-                <LogOut className="text-muted-foreground" />
-                Sign out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <YouMenu data={data} media={media} onNavigate={onNavigate} />
         </div>
 
         <div className="justify-self-center">{controls("dock")}</div>
@@ -900,19 +703,6 @@ export function DeviceDock({
         </div>
       </footer>
 
-      {data.statusSupported ? (
-        <StatusDialog
-          open={statusOpen}
-          onOpenChange={setStatusOpen}
-          data={data}
-          onChooseSpaces={() => {
-            setStatusOpen(false);
-            onNavigate({ kind: "settings", section: "status" });
-            revealSettingsItem("status", { section: `${data.labels.treePlural} that see it` });
-          }}
-        />
-      ) : null}
-
       {fullscreenHost
         ? createPortal(
             <FullscreenDeviceOverlay networkActivity={networkActivity}>{controls("fullscreen")}</FullscreenDeviceOverlay>,
@@ -933,17 +723,6 @@ export function DeviceDock({
           setLeaveConfirmOpen(false);
           runCallAction("leave");
         }}
-      />
-
-      <ConfirmDialog
-        open={pendingSwitch != null && media.activeNestId != null}
-        onOpenChange={(open) => { if (!open) setPendingSwitch(null); }}
-        title={pendingSwitch?.kind === "switch" ? `Switch to ${pendingSwitchName}?` : "Add an account?"}
-        description={`Switching leaves ${leaveName}. You can join again from ${data.serverProperties.name || "this server"} later.`}
-        confirmLabel="Switch"
-        cancelLabel="Stay"
-        focusCancel
-        onConfirm={confirmSwitch}
       />
 
       <ScreenSharePickerDialog

@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import app.raven.mobilenative.plugin.R
 
 /**
  * Foreground service that keeps the process (and so the call's audio) alive while Raven is
@@ -33,7 +34,7 @@ class RavenCallService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         }
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(applicationInfo.icon)
+            .setSmallIcon(R.drawable.raven_notification)
             .setContentTitle("Raven call")
             .setContentText("Tap to return to the call")
             .setOngoing(true)

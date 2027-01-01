@@ -125,9 +125,27 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-body[data-platform="android"] {
+/* A phone: the Android app, or the web app on a small screen (mobileNative/). */
+body[data-platform] {
   min-width: 0;
   min-height: 0;
+  overscroll-behavior: none;
+  /* Holding opens Raven's own menus, not the phone's selection handles. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+body[data-platform] :is(input, textarea, [contenteditable="true"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@media (pointer: coarse) {
+  /* iPhone zooms the page into any field with smaller text. */
+  body[data-platform] :is(input:not([type="range"], [type="checkbox"]), textarea, [contenteditable="true"]) {
+    font-size: 16px;
+  }
 }
 
 body[data-raven-window="overlay"] {

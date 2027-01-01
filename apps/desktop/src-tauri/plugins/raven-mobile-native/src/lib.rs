@@ -129,6 +129,54 @@ pub async fn open_settings<R: Runtime>(app: &AppHandle<R>) -> Result<(), String>
     call(app, "openSettings", ()).await
 }
 
+#[derive(Serialize)]
+struct NotifyArgs {
+    title: String,
+    body: String,
+}
+#[derive(Serialize)]
+struct ReachArgs {
+    on: bool,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveArgs {
+    path: String,
+    name: String,
+    content_type: String,
+}
+#[derive(Deserialize)]
+struct Answer {
+    value: bool,
+}
+
+/// Shows a notification unless Raven is in front. Resolves to whether it was shown.
+pub async fn notify<R: Runtime>(
+    app: &AppHandle<R>,
+    title: String,
+    body: String,
+) -> Result<bool, String> {
+    let answer: Answer = call(app, "notify", NotifyArgs { title, body }).await?;
+    Ok(answer.value)
+}
+
+/// Starts or stops the service that keeps Raven connected in the background.
+pub async fn stay_reachable<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<bool, String> {
+    let answer: Answer = call(app, "stayReachable", ReachArgs { on }).await?;
+    Ok(answer.value)
+}
+
+/// Copies a file from Raven's cache into the phone's Downloads.
+pub async fn save_to_downloads<R: Runtime>(
+    app: &AppHandle<R>,
+    path: String,
+    name: String,
+    content_type: String,
+) -> Result<(), String> {
+    let _: Answer = call(app, "saveToDownloads", SaveArgs { path, name, content_type }).await?;
+    Ok(())
+}
+
 #[no_mangle]
 pub extern "system" fn Java_app_raven_mobilenative_RavenMobileNativePlugin_nativeInitialize(
     env: jni::JNIEnv<'_>,

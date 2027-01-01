@@ -1135,7 +1135,7 @@ export function useRavenMediaAdapter(
 
           // Only a user-initiated Nest entry opens the host's call. Reconnects reuse it
           // and cannot revive a call the host ended.
-          await guard(callHost.beginCall());
+          await guard(callHost.beginCall({ listenOnly: onlyListening }));
 
           // Open local capture before connecting, so a microphone kept from an earlier
           // call is already running when its track is published. A device that fails to

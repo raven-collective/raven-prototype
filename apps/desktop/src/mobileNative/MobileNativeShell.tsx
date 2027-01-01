@@ -1,39 +1,74 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { onBackButtonPress } from "@tauri-apps/api/app";
-import { ChevronUp, Headphones, HeadphoneOff, Home, Loader2, MessageSquare, Mic, MicOff, PhoneOff, Settings, SlidersHorizontal, Video, VideoOff } from "lucide-react";
+import { ChevronLeft, ChevronUp, Hand, Headphones, HeadphoneOff, Home, LayoutGrid, Loader2, MessageSquare, Mic, MicOff, MonitorUp, PhoneOff, Search, Settings, SlidersHorizontal, Video, VideoOff } from "lucide-react";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { ScreenSharePickerDialog } from "@/components/nest/VideoPickers";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Toaster, toast } from "@/components/ui/toast";
 import { api, subscribeUpdateRequired } from "@/lib/api";
-import { accountsOffered } from "@/lib/invites";
+import type { CallHost } from "@/lib/callHost";
 import { callVoteHeadline } from "@/lib/callVote";
+import { serverTakesFiles } from "@/lib/files/limits";
+import { accountsOffered } from "@/lib/invites";
+import { useTalkingWhileMuted } from "@/lib/mutedSpeech";
+import { capabilitiesOf } from "@/lib/permissions";
+import { isWeb } from "@/lib/platform";
+import { LISTEN_ONLY_TITLE } from "@/lib/roomAccessView";
 import type { RavenUpdater } from "@/lib/updater";
+import { cn } from "@/lib/utils";
+import { ArrivalToasts } from "@/shells/ravenv1/ArrivalToasts";
+import { LiveDot } from "@/shells/ravenv1/atoms";
 import { CameraMenu, MicMenu, OutputMenu } from "@/shells/ravenv1/DeviceDock";
-import type { RavenShellData, RavenView } from "@/shells/ravenv1/state";
-import type { RavenMediaAdapterState } from "@/shells/ravenv1/useRavenMediaAdapter";
-import { useMessageNotifications } from "@/shells/ravenv1/useMessageNotifications";
-import { MainView } from "@/shells/ravenv1/views";
-import { SidebarFriendsAndGroups } from "@/shells/ravenv1/SidebarChat";
+import { DockEntry } from "@/shells/ravenv1/DockEntry";
+import { useShowHand } from "@/shells/ravenv1/dockLayout";
+import { RegionFallback } from "@/shells/ravenv1/RegionFallback";
 import { RoomKnockToasts } from "@/shells/ravenv1/RoomKnockToasts";
+import { focusGlobalSearch } from "@/shells/ravenv1/searchFocus";
+import { SidebarGoTo } from "@/shells/ravenv1/SidebarGoTo";
+import { peopleWaiting, roomsWithNew } from "@/shells/ravenv1/sidebarLens";
+import { SidebarPeople } from "@/shells/ravenv1/SidebarPeople";
+import { SidebarSpaces } from "@/shells/ravenv1/SidebarSpaces";
 import { ChoosePassword, ShellLogin } from "@/shells/ravenv1/SignIn";
+import type { RavenShellData, RavenView } from "@/shells/ravenv1/state";
+import { ReachingYouButton } from "@/shells/ravenv1/TopBar";
+import { useCallNotices } from "@/shells/ravenv1/useCallNotices";
+import { useChatState } from "@/shells/ravenv1/useChat";
+import { useLostRoom } from "@/shells/ravenv1/useLostRoom";
+import { useMessageNotifications } from "@/shells/ravenv1/useMessageNotifications";
+import type { RavenMediaAdapterState } from "@/shells/ravenv1/useRavenMediaAdapter";
+import { useRoomJoin } from "@/shells/ravenv1/useRoomJoin";
+import { UserSettingsNav } from "@/shells/ravenv1/UserSettings";
+import { useSidebarPeople } from "@/shells/ravenv1/useSidebarPeople";
+import { MainView } from "@/shells/ravenv1/views";
+import { NameDialog } from "@/shells/ravenv1/views/dialogs";
+import { RoomSettingsHost } from "@/shells/ravenv1/views/RoomSettingsDialog";
+import { TreeSettingsNav } from "@/shells/ravenv1/views/TreeSettingsView";
+import { YouMenu } from "@/shells/ravenv1/YouMenu";
 import { createMobileNativeCallHost } from "./callHost";
 import { mobileNativeCommands } from "./media";
-import { LISTEN_ONLY_TITLE } from "@/lib/roomAccessView";
-import { useLostRoom } from "@/shells/ravenv1/useLostRoom";
-import { useMobileNativeNavigation } from "./navigation";
+import { isTab, useMobileNativeNavigation, type MobileView } from "./navigation";
+import { subscribeOpenRequests } from "./openRequests";
 import { useMobileNativeApp } from "./useMobileNativeApp";
 
-/** The MobileNative layout over the same app, chat, entry and call owners as desktop.
- * Views shared with desktop are reused until a screen needs its own mobile design;
- * that screen then moves into this folder. */
-export function MobileNativeShell() {
-  const [callHost] = useState(createMobileNativeCallHost);
-  const { data, media, entry, chat, activeEntryNotices } = useMobileNativeApp(callHost);
+const HOME_VIEW: RavenView = { kind: "home" };
+
+/** The phone layout over the same app, chat, entry and call owners as desktop: the Android
+ * app, and the web app on a small screen. Views shared with desktop are reused until a
+ * screen needs its own mobile design; that screen then moves into this folder. */
+export function MobileNativeShell({ callHost: givenHost, notice }: {
+  /** The web app's. Without it, the Android app's own. */
+  callHost?: CallHost;
+  /** What the platform has to say above the page, such as how to install the web app. */
+  notice?: ReactNode;
+}) {
+  const [callHost] = useState(() => givenHost ?? createMobileNativeCallHost());
+  const { data, media, entry, chat } = useMobileNativeApp(callHost);
   const updater = useServerCompatibility();
 
-  // Marks the document for Android-only styles without a module-level side effect.
+  // Marks the document for phone-only styles without a module-level side effect.
   useLayoutEffect(() => {
-    document.body.dataset.platform = "android";
+    document.body.dataset.platform = isWeb ? "web" : "android";
   }, []);
 
   // There is no in-app installer here, but the server can still refuse old clients.
@@ -65,20 +100,32 @@ export function MobileNativeShell() {
   }
 
   // Keyed by user so each signed-in user starts at Home.
-  return <SignedInApp key={data.user.id} data={data} media={media} entry={entry} chat={chat} updater={updater} activeEntryNotices={activeEntryNotices} />;
+  return <SignedInApp key={data.user.id} data={data} media={media} entry={entry} chat={chat} updater={updater} notice={notice} />;
 }
 
-type SignedInAppProps = Pick<ReturnType<typeof useMobileNativeApp>, "data" | "media" | "entry" | "chat" | "activeEntryNotices"> & { updater: RavenUpdater };
+type SignedInAppProps = Pick<ReturnType<typeof useMobileNativeApp>, "data" | "media" | "entry" | "chat"> & { updater: RavenUpdater; notice: ReactNode };
 
 /** The signed-in layout and its Back stack. */
-function SignedInApp({ data, media, entry, chat, updater, activeEntryNotices }: SignedInAppProps) {
+function SignedInApp({ data, media, entry, chat, updater, notice }: SignedInAppProps) {
   const { view, navigation } = useMobileNativeNavigation();
-  useLostRoom({ data, media, chat, view: view.kind === "messages" ? { kind: "home" } : view, onFallBack: (treeId) => navigation.navigate({ kind: "tree", id: treeId }) });
-  useMessageNotifications(chat, data, view.kind === "messages" ? { kind: "home" } : view);
-
-  // System Back walks the in-app history while there is somewhere to go back to.
+  // To everything shared with desktop, a list of its own is no particular place.
+  const place: RavenView = view.kind === "messages" || view.kind === "places" ? HOME_VIEW : view;
+  useLostRoom({ data, media, chat, view: place, onFallBack: (treeId) => navigation.navigate({ kind: "tree", id: treeId }) });
+  useMessageNotifications(chat, data, place);
+  useCallNotices(data, media);
+  useOpenFromNotification(navigation.navigate);
+  const talkingWhileMuted = useTalkingWhileMuted(
+    media.audioState,
+    media.phase === "connected" && media.audioSupported && !media.localMicEnabled && !media.localDeafened && !media.localServerMuted && !media.localListenOnly,
+  );
   useEffect(() => {
-    if (!navigation.canGoBack) return;
+    if (talkingWhileMuted) toast({ title: "You’re muted", description: "Nobody here can hear you." });
+  }, [talkingWhileMuted]);
+
+  // System Back walks the in-app history while there is somewhere to go back to. In a
+  // browser the history itself does (useBrowserHistory).
+  useEffect(() => {
+    if (isWeb || !navigation.canGoBack) return;
     const listener = onBackButtonPress(navigation.goBack);
     void listener.catch((error: unknown) => toast({ title: "System Back is unavailable", description: String(error), tone: "error" }));
     return () => {
@@ -94,44 +141,155 @@ function SignedInApp({ data, media, entry, chat, updater, activeEntryNotices }: 
     if (voteElsewhere) toast({ title: voteHeadline, description: "Open the call to see it." });
   }, [vote?.id, voteElsewhere]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const serverName = data.serverProperties.name || "Raven";
+  const inCall = media.activeNestId != null || entry.enteringNestId != null;
+  const tab = isTab(view);
   return (
-    <div className="ravenv1-scope flex h-[100dvh] flex-col overflow-hidden bg-background text-foreground">
-      <header className="flex h-12 shrink-0 items-center px-4 text-body font-semibold">{data.serverProperties.name || "Raven"}</header>
+    <div className="ravenv1-scope flex h-[var(--app-height,100dvh)] flex-col overflow-hidden bg-background pt-[env(safe-area-inset-top)] text-foreground">
+      <header className="flex h-12 shrink-0 items-center gap-1 pl-2 pr-1.5">
+        {tab ? (
+          <span className="min-w-0 flex-1 truncate pl-2 text-body font-semibold">{serverName}</span>
+        ) : (
+          <div className="min-w-0 flex-1">
+            <Button variant="ghost" className="h-10 gap-1 px-2" onClick={navigation.goBack}><ChevronLeft className="h-5 w-5" />Back</Button>
+          </div>
+        )}
+        <button type="button" aria-label="Go to" onClick={() => focusGlobalSearch()} className="flex h-10 w-10 items-center justify-center rounded-control text-muted-foreground hover:bg-secondary hover:text-foreground">
+          <Search className="h-5 w-5" />
+        </button>
+        <ReachingYouButton data={data} large onNavigate={navigation.navigate} />
+        <YouMenu data={data} media={media} compact onNavigate={navigation.navigate} />
+      </header>
+      {tab ? notice : null}
       <MediaErrorBanner media={media} />
-      <main className="min-h-0 flex-1 px-2 pb-1">
-        <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-card bg-surface">
-          {view.kind === "messages" ? (
-            <div className="min-h-0 flex-1 overflow-y-auto p-2">
-              <SidebarFriendsAndGroups chat={chat} data={data} view={{ kind: "home" }} onNavigate={navigation.navigate} />
-            </div>
-          ) : (
-            <MainView view={view} data={data} media={media} entry={entry} updater={updater} chat={chat} onNavigate={navigation.navigate} onBack={navigation.goBack} />
-          )}
+      <main className={cn("min-h-0 flex-1 px-1.5", !tab && !inCall && "pb-[max(0.375rem,env(safe-area-inset-bottom))]")}>
+        <div className="flex h-full min-w-0 flex-col overflow-hidden rounded-card bg-card">
+          <ErrorBoundary name={`view ${view.kind}`} resetKey={view} fallback={(retry) => <RegionFallback onRetry={retry} />}>
+            <PhoneView view={view} place={place} data={data} media={media} entry={entry} chat={chat} updater={updater} onNavigate={navigation.navigate} onBack={navigation.goBack} />
+          </ErrorBoundary>
         </div>
       </main>
-      <nav className="grid shrink-0 grid-cols-3 gap-1 px-2 pb-1" aria-label="Main navigation">
-        <Button variant={view.kind === "home" ? "secondary" : "ghost"} onClick={() => navigation.navigate({ kind: "home" })}>
-          <Home className="h-4 w-4" />Home
-        </Button>
-        <Button variant={view.kind === "messages" || view.kind === "chat" ? "secondary" : "ghost"} onClick={() => navigation.navigate({ kind: "messages" })}>
-          <MessageSquare className="h-4 w-4" />Messages
-        </Button>
-        <Button variant={view.kind === "settings" ? "secondary" : "ghost"} onClick={() => navigation.navigate({ kind: "settings" })}>
-          <Settings className="h-4 w-4" />Settings
-        </Button>
-      </nav>
-      {media.activeNestId ? <CallControls media={media} onNavigate={navigation.navigate} /> : null}
+      {inCall ? <CallControls data={data} media={media} entry={entry} view={view} onNavigate={navigation.navigate} last={!tab} /> : null}
+      {tab ? <Tabs view={view} data={data} chat={chat} onNavigate={navigation.navigate} /> : null}
+      <SidebarGoTo data={data} media={media} entry={entry} chat={chat} view={place} onNavigate={navigation.navigate} />
       <RoomKnockToasts data={data} media={media} />
-      {activeEntryNotices.length ? <div className="sr-only" role="status" aria-live="polite">{activeEntryNotices.length} people are joining</div> : null}
+      <RoomSettingsHost data={data} media={media} chat={chat} view={place} onNavigate={navigation.navigate} />
+      <ArrivalToasts data={data} media={media} className="top-[calc(env(safe-area-inset-top)+3.5rem)]" />
       <Toaster />
     </div>
+  );
+}
+
+/** A notification was tapped while Raven was open, or opened it. */
+function useOpenFromNotification(navigate: (view: MobileView) => void) {
+  useEffect(() => subscribeOpenRequests(navigate), [navigate]);
+}
+
+/** The phone's own lists and settings menu, and every other view as desktop has it. */
+function PhoneView({ view, place, data, media, entry, chat, updater, onNavigate, onBack }: Omit<SignedInAppProps, "notice"> & {
+  view: MobileView;
+  place: RavenView;
+  onNavigate: (view: MobileView) => void;
+  onBack: () => void;
+}) {
+  if (view.kind === "places" || view.kind === "messages") {
+    return <SideList lens={view.kind === "places" ? "places" : "people"} data={data} media={media} entry={entry} chat={chat} onNavigate={onNavigate} />;
+  }
+  if (view.kind === "settings" && !view.section) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col pt-2">
+        <UserSettingsNav
+          section={undefined}
+          canInvite={Boolean(capabilitiesOf(data.user).createInvites)}
+          hasFiles={serverTakesFiles(data.serverProperties.properties)}
+          labels={data.labels}
+          onSelect={(section) => onNavigate({ kind: "settings", section })}
+        />
+      </div>
+    );
+  }
+  const treeDetails = view.kind === "tree-settings" && !view.section ? data.getTreeDetails(view.id) : undefined;
+  if (view.kind === "tree-settings" && treeDetails) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col pt-2">
+        <TreeSettingsNav details={treeDetails} data={data} section={undefined} onSelect={(section) => onNavigate({ kind: "tree-settings", id: view.id, section })} />
+      </div>
+    );
+  }
+  return <MainView view={place} data={data} media={media} entry={entry} updater={updater} chat={chat} onNavigate={onNavigate} onBack={onBack} />;
+}
+
+/** One side of desktop's sidebar as a screen: spaces and their rooms, or people and conversations. */
+function SideList({ lens, data, media, entry, chat, onNavigate }: Omit<SignedInAppProps, "notice" | "updater"> & { lens: "places" | "people"; onNavigate: (view: RavenView) => void }) {
+  const state = useChatState(chat);
+  const join = useRoomJoin({ data, media, entry, chat, view: HOME_VIEW, onNavigate });
+  const people = useSidebarPeople(chat, state, data, HOME_VIEW);
+  const [creating, setCreating] = useState(false);
+  const space = data.labels.treeSingular.toLowerCase();
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden p-2">
+      {lens === "places" ? (
+        <SidebarSpaces data={data} media={media} chat={chat} state={state} view={HOME_VIEW} join={join} onNavigate={onNavigate} onNewSpace={() => setCreating(true)} />
+      ) : (
+        <SidebarPeople people={people} chat={chat} state={state} data={data} view={HOME_VIEW} join={join} onNavigate={onNavigate} />
+      )}
+      <NameDialog
+        open={creating}
+        onOpenChange={setCreating}
+        title={`New ${space}`}
+        description={`A ${space} is a private home for a group. You choose who joins.`}
+        label="Name"
+        placeholder="Weekend crew"
+        submitLabel={`Create ${space}`}
+        onSubmit={async (name) => {
+          const tree = await data.createTree(name);
+          setCreating(false);
+          onNavigate({ kind: "tree", id: tree.id });
+        }}
+      />
+    </div>
+  );
+}
+
+function Tabs({ view, data, chat, onNavigate }: { view: MobileView; data: RavenShellData; chat: SignedInAppProps["chat"]; onNavigate: (view: MobileView) => void }) {
+  const state = useChatState(chat);
+  const conversations = state ? Object.values(state.conversations).map((conversation) => conversation.summary) : [];
+  const waiting = peopleWaiting(data.pending, conversations);
+  const newRooms = roomsWithNew(conversations, new Set(data.trees.map((tree) => tree.id)));
+  const tabs: Array<{ kind: "home" | "places" | "messages" | "settings"; label: string; icon: ReactNode; isNew?: string }> = [
+    { kind: "home", label: "Home", icon: <Home /> },
+    { kind: "places", label: data.labels.treePlural, icon: <LayoutGrid />, isNew: newRooms > 0 ? "New messages in rooms" : undefined },
+    { kind: "messages", label: "People", icon: <MessageSquare />, isNew: waiting.length > 0 ? "Waiting for you" : undefined },
+    { kind: "settings", label: "Settings", icon: <Settings /> },
+  ];
+  return (
+    <nav className="grid shrink-0 grid-cols-4 gap-1 px-2 pb-[max(0.25rem,env(safe-area-inset-bottom))] pt-1" aria-label="Main navigation">
+      {tabs.map((item) => (
+        <button
+          key={item.kind}
+          type="button"
+          aria-current={view.kind === item.kind ? "page" : undefined}
+          onClick={() => onNavigate({ kind: item.kind })}
+          className={cn(
+            "flex h-12 min-w-0 flex-col items-center justify-center gap-0.5 rounded-control text-caption transition-colors [&_svg]:h-5 [&_svg]:w-5",
+            view.kind === item.kind ? "bg-secondary font-medium text-foreground" : "text-muted-foreground",
+          )}
+        >
+          <span className="relative">
+            {item.icon}
+            {item.isNew ? <span className="absolute -right-1.5 -top-0.5 h-2 w-2 rounded-full bg-foreground" role="img" aria-label={item.isNew} /> : null}
+          </span>
+          <span className="max-w-full truncate px-1">{item.label}</span>
+        </button>
+      ))}
+    </nav>
   );
 }
 
 /** A whole-screen state before the signed-in app: loading, sign-in, or a blocking problem. */
 function MobileNativeScreen({ children }: { children: ReactNode }) {
   return (
-    <div className="ravenv1-scope flex h-screen flex-col overflow-hidden bg-background text-foreground">
+    <div className="ravenv1-scope flex h-[var(--app-height,100dvh)] flex-col overflow-hidden bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground">
       <header className="shrink-0 px-4 py-3 font-semibold">Raven</header>
       {children}
     </div>
@@ -181,6 +339,8 @@ function SignedOut({ data }: { data: RavenShellData }) {
 /** A media failure, with a way to the OS permission page when that is the cause. */
 function MediaErrorBanner({ media }: { media: RavenMediaAdapterState }) {
   if (!media.error) return null;
+  // A browser keeps its permissions in its own settings, which no page can open.
+  const canOpenPermissions = !isWeb && media.lastError?.kind === "permission_denied";
   const openPermissions = async () => {
     await media.leaveMediaSession();
     await mobileNativeCommands.openSettings();
@@ -188,7 +348,7 @@ function MediaErrorBanner({ media }: { media: RavenMediaAdapterState }) {
   return (
     <div role="alert" className="shrink-0 px-4 py-2 text-small text-muted-foreground">
       <p>{media.error}</p>
-      {media.lastError?.kind === "permission_denied" ? (
+      {canOpenPermissions ? (
         <Button
           variant="ghost"
           className="mt-1"
@@ -201,42 +361,101 @@ function MediaErrorBanner({ media }: { media: RavenMediaAdapterState }) {
   );
 }
 
-/** Call controls stay on screen through every view while a call is active. */
-function CallControls({ media, onNavigate }: { media: RavenMediaAdapterState; onNavigate: (view: RavenView) => void }) {
+/** Call controls stay on screen through every view while a call is active, and so does a join on its way. */
+function CallControls({ data, media, entry, view, last, onNavigate }: {
+  data: RavenShellData;
+  media: RavenMediaAdapterState;
+  entry: SignedInAppProps["entry"];
+  view: MobileView;
+  /** Nothing is below it, so it keeps clear of the phone's own bar. */
+  last: boolean;
+  onNavigate: (view: RavenView) => void;
+}) {
+  const [picking, setPicking] = useState(false);
+  const showHand = useShowHand();
+  const enteringId = entry.enteringNestId !== media.activeNestId ? entry.enteringNestId : null;
+  const callName = media.activeNestId ? data.getNest(media.activeNestId)?.name ?? data.labels.nestSingular : "";
+  const atCall = view.kind === "nest" && view.id === media.activeNestId;
+  const entering = enteringId ? (
+    <div className="flex justify-center px-3 pb-1 pt-1.5">
+      <DockEntry
+        name={data.getNest(enteringId)?.name ?? data.labels.nestSingular}
+        pending={entry.pending?.nestId === enteringId ? entry.pending : null}
+        onOpen={() => onNavigate({ kind: "nest", id: enteringId })}
+        onCancel={entry.cancel}
+      />
+    </div>
+  ) : null;
   const listenOnly = media.localListenOnly;
   const micOn = media.localMicEnabled && !media.localServerMuted && !listenOnly;
   const deafened = media.localDeafened || media.localServerDeafened;
   const cameraOn = media.localCameraEnabled;
   const micLabel = listenOnly ? LISTEN_ONLY_TITLE : media.localServerMuted ? "Muted by a moderator" : micOn ? "Mute microphone" : "Unmute microphone";
   const deafenLabel = media.localServerDeafened ? "Deafened by a moderator" : deafened ? "Undeafen" : "Deafen";
+  const bottom = last ? "pb-[max(0.5rem,env(safe-area-inset-bottom))]" : "pb-1";
+  if (!media.activeNestId) return <div className={cn("shrink-0", bottom)}>{entering}</div>;
   return (
-    <footer className="shrink-0 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-1" aria-label="Call controls">
-      <div className="flex items-center justify-center gap-1.5">
+    <footer className={cn("shrink-0 px-2 pt-1", bottom)} aria-label="Call controls">
+      {entering}
+      {atCall || entering ? null : (
+        <button type="button" onClick={() => onNavigate({ kind: "nest", id: media.activeNestId! })} className="mb-1 flex h-9 w-full items-center justify-center gap-2 rounded-control px-3 hover:bg-secondary">
+          {media.reconnecting || media.phase !== "connected" ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden /> : <LiveDot />}
+          <bdi dir="auto" className="min-w-0 truncate text-small font-medium">{callName}</bdi>
+          <span className="shrink-0 text-caption text-muted-foreground">
+            {media.reconnecting ? "Reconnecting…" : media.phase === "joining" ? "Connecting…" : media.phase === "leaving" ? "Leaving…" : "Back to the call"}
+          </span>
+        </button>
+      )}
+      <div className="flex items-center justify-center gap-1.5 max-[359px]:gap-0.5">
         <div className="inline-flex items-center">
-          <Button size="icon" className="rounded-r-none" variant={micOn ? "secondary" : "destructive"} aria-label={micLabel} title={micLabel} disabled={listenOnly || media.localServerMuted || !media.audioSupported || media.busy} onClick={() => void media.toggleMic()}>
-            {micOn ? <Mic /> : <MicOff />}
+          <Button size="icon" className="h-11 w-10 rounded-r-none" variant="secondary" aria-label={micLabel} title={micLabel} disabled={listenOnly || media.localServerMuted || !media.audioSupported || media.busy} onClick={() => void media.toggleMic()}>
+            {micOn ? <Mic /> : <MicOff className="text-destructive" />}
           </Button>
           <MenuChevron label="Microphone options" menu={<MicMenu media={media} />} />
         </div>
         <div className="inline-flex items-center">
-          <Button size="icon" className="rounded-r-none" variant={deafened ? "destructive" : "secondary"} aria-label={deafenLabel} title={deafenLabel} disabled={media.localServerDeafened || !media.deafenSupported || media.busy} onClick={() => void media.toggleDeafen()}>
-            {deafened ? <HeadphoneOff /> : <Headphones />}
+          <Button size="icon" className="h-11 w-10 rounded-r-none" variant="secondary" aria-label={deafenLabel} title={deafenLabel} disabled={media.localServerDeafened || !media.deafenSupported || media.busy} onClick={() => void media.toggleDeafen()}>
+            {deafened ? <HeadphoneOff className="text-destructive" /> : <Headphones />}
           </Button>
           <MenuChevron label="Output options" menu={<OutputMenu media={media} />} />
         </div>
         <div className="inline-flex items-center">
-          <Button size="icon" className="rounded-r-none" variant={cameraOn ? "secondary" : "ghost"} aria-label={listenOnly ? LISTEN_ONLY_TITLE : cameraOn ? "Turn camera off" : "Turn camera on"} disabled={listenOnly || !media.cameraSupported || media.busy} onClick={() => void media.toggleCamera()}>
+          <Button size="icon" className="h-11 w-10 rounded-r-none" variant={cameraOn ? "secondary" : "ghost"} aria-label={listenOnly ? LISTEN_ONLY_TITLE : cameraOn ? "Turn camera off" : "Turn camera on"} disabled={listenOnly || !media.cameraSupported || media.busy} onClick={() => void media.toggleCamera()}>
             {cameraOn ? <Video /> : <VideoOff />}
           </Button>
           <MenuChevron label="Camera options" menu={<CameraMenu media={media} />} />
         </div>
-        <Button size="icon" variant="ghost" aria-label="Mixer" title="Mixer" onClick={() => onNavigate({ kind: "mixer" })}>
+        {media.screenShareSupported && !listenOnly ? (
+          <Button size="icon" className="h-11 w-10" variant={media.screenSharing ? "secondary" : "ghost"} aria-label={media.screenSharing ? "Stop sharing" : "Share your screen"} disabled={media.busy} onClick={() => (media.screenSharing ? void media.stopScreenShare().catch(() => undefined) : setPicking(true))}>
+            <MonitorUp />
+          </Button>
+        ) : null}
+        {showHand && media.handSupported ? (
+          <Button size="icon" className="h-11 w-10" variant={media.localHand ? "secondary" : "ghost"} aria-label={media.localHand ? "Lower your hand" : "I’d like to speak"} aria-pressed={media.localHand} onClick={() => void media.setHand(!media.localHand).catch(() => undefined)}>
+            <Hand />
+          </Button>
+        ) : null}
+        <Button size="icon" className="h-11 w-10 max-[339px]:hidden" variant="ghost" aria-label="Mixer" title="Mixer" onClick={() => onNavigate({ kind: "mixer" })}>
           <SlidersHorizontal />
         </Button>
-        <Button size="icon" variant="destructive" aria-label="Leave call" disabled={media.busy} onClick={() => void media.leaveMediaSession()}>
+        <Button size="icon" className="h-11 w-10" variant="destructive" aria-label="Leave call" disabled={media.busy} onClick={() => void media.leaveMediaSession()}>
           <PhoneOff />
         </Button>
       </div>
+      <ScreenSharePickerDialog
+        open={picking}
+        onOpenChange={setPicking}
+        supportsDisplayAudio={Boolean(media.videoCapabilities?.supportsDisplayAudio)}
+        supportsWindowAudio={Boolean(media.videoCapabilities?.supportsWindowAudio)}
+        onPickDisplay={(display, withAudio, profile) => {
+          setPicking(false);
+          void media.startDisplayShare(display, withAudio, profile);
+        }}
+        onPickWindow={(target, withAudio, profile) => {
+          setPicking(false);
+          void media.startWindowShare(target, withAudio, profile);
+        }}
+      />
     </footer>
   );
 }
@@ -246,7 +465,7 @@ function MenuChevron({ label, menu }: { label: string; menu: ReactNode }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Button size="icon" variant="secondary" className="h-9 w-6 rounded-l-none border-l border-background/60" aria-label={label} title={label}>
+        <Button size="icon" variant="secondary" className="h-11 w-6 rounded-l-none border-l border-background/60" aria-label={label} title={label}>
           <ChevronUp className="h-3.5 w-3.5" />
         </Button>
       </PopoverTrigger>

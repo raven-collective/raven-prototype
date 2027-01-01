@@ -349,13 +349,14 @@ export function LiveMediaStage({
             view={view}
             order={order}
             onOrder={setOrder}
-            screen={onStage ? (area) => (
+            screen={onStage ? (area, onAspect) => (
               <SharedScreen
                 key={onStage.key}
                 tile={onStage}
                 area={area}
                 reconnecting={reconnecting}
                 presentationProfile={presentationProfile}
+                onAspect={onAspect}
                 onClose={() => (enlargedFace ? setEnlarged(null) : onStage.isLocal ? setOwnPreview(false) : stopWatching(onStage))}
                 onPictureInPicture={onOpenPictureInPicture && !(onStage.isLocal && onStage.source === "screenshare") ? () => onOpenPictureInPicture(pipTargetForTile(onStage)) : undefined}
               />
@@ -405,7 +406,6 @@ export function LiveMediaStage({
             setEnlarged(null);
           }}
           onBringBack={(share) => onClosePictureInPicture?.(pipTargetForTile(share))}
-          onCloseCamera={() => setEnlarged(null)}
         />
       </div>
 

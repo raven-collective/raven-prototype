@@ -2,6 +2,9 @@ package app.raven.mobilenative
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +13,8 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import android.util.Size
@@ -20,7 +25,10 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import app.raven.mobilenative.plugin.R
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -54,6 +62,15 @@ class CameraStartArgs {
 class CameraStopArgs { var callbackHandle: Long = 0 }
 
 @InvokeArg
+class NotifyArgs { lateinit var title: String; var body: String = "" }
+
+@InvokeArg
+class ReachArgs { var on: Boolean = false }
+
+@InvokeArg
+class SaveArgs { lateinit var path: String; lateinit var name: String; var contentType: String = "application/octet-stream" }
+
+@InvokeArg
 class ListenArgs { lateinit var events: Channel }
 
 @TauriPlugin(permissions = [
@@ -71,7 +88,13 @@ class RavenMobileNativePlugin(private val activity: Activity) : Plugin(activity)
     private val audioManager = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private var focused = false
-    private companion object { const val NOTIFICATION_REQUEST_CODE = 0x524E }
+    private var page: android.webkit.WebView? = null
+    private var reaching = false
+    private var notificationId = 100
+    private companion object {
+        const val NOTIFICATION_REQUEST_CODE = 0x524E
+        const val PEOPLE_CHANNEL = "people"
+    }
 
     init {
         // Initialize before frontend device queries; retain only the stable Application context.
@@ -85,6 +108,7 @@ class RavenMobileNativePlugin(private val activity: Activity) : Plugin(activity)
     }
 
     override fun load(webView: android.webkit.WebView) {
+        page = webView
         val content = activity.findViewById<android.view.View>(android.R.id.content)
         ViewCompat.setOnApplyWindowInsetsListener(content) { view, windowInsets ->
             val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
@@ -108,6 +132,104 @@ class RavenMobileNativePlugin(private val activity: Activity) : Plugin(activity)
         if (invoke.parseArgs(FocusArgs::class.java).acquire) acquireFocus() else releaseFocus()
         val result = JSObject(); result.put("focused", focused)
         invoke.resolve(result)
+    }
+
+    private val inFront get() = (activity as LifecycleOwner).lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+    private fun mayNotify() = NotificationManagerCompat.from(activity).areNotificationsEnabled()
+
+    private fun askToNotify() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST_CODE)
+        }
+    }
+
+    /** A knock or a message, shown only while Raven is not in front. */
+    @Command
+    fun notify(invoke: Invoke) {
+        val args = invoke.parseArgs(NotifyArgs::class.java)
+        val shown = !inFront && mayNotify()
+        if (shown) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                activity.getSystemService(NotificationManager::class.java)
+                    .createNotificationChannel(NotificationChannel(PEOPLE_CHANNEL, "Knocks and messages", NotificationManager.IMPORTANCE_HIGH))
+            }
+            val notification = NotificationCompat.Builder(activity, PEOPLE_CHANNEL)
+                .setSmallIcon(R.drawable.raven_notification)
+                .setContentTitle(args.title)
+                .setContentText(args.body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(args.body))
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(RavenReachService.openRaven(activity))
+                .build()
+            try { NotificationManagerCompat.from(activity).notify(notificationId++, notification) }
+            catch (error: SecurityException) { Log.w("RavenMobileNative", "Notification refused", error) }
+        }
+        val result = JSObject(); result.put("value", shown)
+        invoke.resolve(result)
+    }
+
+    /** Keeps the connection open in the background. Must be called while Raven is in front. */
+    @Command
+    fun stayReachable(invoke: Invoke) {
+        val on = invoke.parseArgs(ReachArgs::class.java).on
+        if (on) {
+            askToNotify()
+            try { RavenReachService.start(activity); reaching = true }
+            catch (error: Exception) { invoke.reject("Android didn’t let Raven stay connected", error); return }
+            askToSkipBatteryLimits()
+        } else {
+            reaching = false
+            RavenReachService.stop(activity)
+        }
+        val result = JSObject(); result.put("value", reaching)
+        invoke.resolve(result)
+    }
+
+    /** Android cuts an idle phone's connection unless the person exempts the app. Asked once per start at most. */
+    private var askedAboutBattery = false
+    private fun askToSkipBatteryLimits() {
+        val power = activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (askedAboutBattery || power.isIgnoringBatteryOptimizations(activity.packageName)) return
+        val asked = activity.getSharedPreferences("raven", Context.MODE_PRIVATE)
+        if (asked.getBoolean("askedAboutBattery", false)) return
+        askedAboutBattery = true
+        asked.edit().putBoolean("askedAboutBattery", true).apply()
+        try {
+            activity.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${activity.packageName}")))
+        } catch (error: android.content.ActivityNotFoundException) { Log.w("RavenMobileNative", "No battery settings here", error) }
+    }
+
+    /** Copies a file Raven wrote in its own cache into the phone's Downloads, where other apps see it. */
+    @Command
+    fun saveToDownloads(invoke: Invoke) {
+        val args = invoke.parseArgs(SaveArgs::class.java)
+        Thread {
+            try {
+                val source = java.io.File(args.path)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val files = activity.contentResolver
+                    val details = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, args.name)
+                        put(MediaStore.Downloads.MIME_TYPE, args.contentType)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val target = files.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, details) ?: throw java.io.IOException("No place in Downloads")
+                    try {
+                        (files.openOutputStream(target) ?: throw java.io.IOException("Downloads can’t be written")).use { out -> source.inputStream().use { it.copyTo(out) } }
+                        files.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                    } catch (error: Exception) { files.delete(target, null, null); throw error }
+                } else {
+                    // Android 8 and 9: Raven's own folder on shared storage needs no permission.
+                    val folder = activity.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: throw java.io.IOException("No shared storage")
+                    source.copyTo(java.io.File(folder, args.name), overwrite = true)
+                }
+                val result = JSObject(); result.put("value", true)
+                invoke.resolve(result)
+            } catch (error: Exception) { invoke.reject("The file could not be saved", error) }
+        }.start()
     }
 
     @Command
@@ -212,12 +334,16 @@ class RavenMobileNativePlugin(private val activity: Activity) : Plugin(activity)
         cameras.values.forEach { release(it) }
         // A call keeps its audio through the foreground service; anything else ends on background.
         emit(if (focusRequest != null) "backgrounded" else "backgroundTerminal")
+        // The activity paused the page with itself. A call's heartbeat and, when the person asked
+        // to stay reachable, knocks and messages still run in it.
+        if (reaching || focusRequest != null) page?.onResume()
     }
     override fun onResume() { super.onResume(); emit("foregrounded") }
     override fun onDestroy(activity: androidx.appcompat.app.AppCompatActivity) {
         // The Activity is really going away (not a rotation), so the call cannot continue.
         if (!activity.isChangingConfigurations) emit("backgroundTerminal")
         releaseFocus()
+        if (!activity.isChangingConfigurations) { reaching = false; RavenReachService.stop(activity) }
         super.onDestroy(activity)
     }
 

@@ -139,6 +139,12 @@ pub fn run() {
             mobile_native::media::mobile_native_request_permission,
             #[cfg(mobile)]
             mobile_native::media::mobile_native_open_settings,
+            #[cfg(mobile)]
+            mobile_native::device::mobile_native_notify,
+            #[cfg(mobile)]
+            mobile_native::device::mobile_native_stay_reachable,
+            #[cfg(mobile)]
+            mobile_native::device::mobile_native_save,
             attachments::attachment_prepare,
             attachments::attachment_read,
             attachments::attachment_discard,

@@ -83,6 +83,7 @@ export function StatusSettings({ data }: { data: RavenShellData }) {
                 <SettingsRow
                   key={item.id}
                   label={item.name}
+                  className="max-sm:flex-col max-sm:items-start max-sm:gap-2"
                   description={viewer ? undefined : "This hasn’t loaded, so your choices can’t be shown."}
                   control={
                     <div className="flex items-center gap-5">

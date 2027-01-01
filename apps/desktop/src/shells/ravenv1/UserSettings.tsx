@@ -24,7 +24,7 @@ import { NotificationSettingsPanel } from "@/components/NotificationSettings";
 import { SquareImageUpload } from "@/components/SquareImageUpload";
 import { SystemCheckSettingsPanel } from "@/components/SystemCheckSettings";
 import { UpdatesSettingsPanel } from "@/components/updates/UpdatesSettings";
-import { api, type AuthSession, type UILabelPreference } from "@/lib/api";
+import { api, RAVEN_CLIENT_VERSION, type AuthSession, type UILabelPreference } from "@/lib/api";
 import type { RavenUpdater } from "@/lib/updater";
 import {
   SettingsChoice,
@@ -40,6 +40,7 @@ import {
   type SettingsCategoryGroup,
 } from "./SettingsScaffold";
 import { InfoTooltip } from "./atoms";
+import { isDesktopApp } from "@/lib/platform";
 import { cn } from "@/lib/utils";
 import { useShowRoomLabels, writeShowRoomLabels } from "@/lib/roomLabelPreference";
 import { SPEAKING_COLORS, useSpeakingColor, writeSpeakingColor } from "@/lib/speakingColor";
@@ -90,7 +91,11 @@ const GROUPS: SettingsCategoryGroup[] = [
   { label: "System", categories: (["server", "workshop", "system-check", "updates", "about"] as const).map(category) },
 ];
 
-const SECTION_IDS = new Set(GROUPS.flatMap((group) => group.categories.map((category) => category.id)));
+/** Pages about the desktop app itself: its window, its shortcuts and its installer. */
+const DESKTOP_ONLY: ReadonlySet<UserSettingsSection> = new Set(["hotkeys", "voice-overlay", "tray", "workshop", "system-check", "updates"]);
+const here = (id: UserSettingsSection) => isDesktopApp || !DESKTOP_ONLY.has(id);
+
+const SECTION_IDS: ReadonlySet<string> = new Set(GROUPS.flatMap((group) => group.categories.map((category) => category.id as UserSettingsSection)).filter(here));
 
 /**
  * Invitations is there only for people allowed to invite, and Files only on a server that
@@ -104,7 +109,7 @@ export function resolveUserSettingsSection(section: string | undefined, canInvit
 function groupsFor(canInvite: boolean, hasFiles: boolean): SettingsCategoryGroup[] {
   return GROUPS.map((group) => ({
     ...group,
-    categories: group.categories.filter(({ id }) => (id !== "invitations" || canInvite) && (id !== "files" || hasFiles)),
+    categories: group.categories.filter(({ id }) => here(id as UserSettingsSection) && (id !== "invitations" || canInvite) && (id !== "files" || hasFiles)),
   }));
 }
 
@@ -116,14 +121,15 @@ export function UserSettingsNav({
   onSelect,
   onBack,
 }: {
-  section: UserSettingsSection;
+  /** The open page. None on a phone, where the list is a screen of its own. */
+  section: UserSettingsSection | undefined;
   canInvite: boolean;
   hasFiles: boolean;
   labels: UILabelCopy;
   onSelect: (section: UserSettingsSection) => void;
-  onBack: () => void;
+  onBack?: () => void;
 }) {
-  const index = useMemo(() => settingsSearchIndex({ labels, canInvite, hasFiles, mac: onMacSettings }), [labels, canInvite, hasFiles]);
+  const index = useMemo(() => settingsSearchIndex({ labels, canInvite, hasFiles, mac: onMacSettings }).filter((entry) => here(entry.page)), [labels, canInvite, hasFiles]);
   const groups = useMemo(() => groupsFor(canInvite, hasFiles), [canInvite, hasFiles]);
   const search = useSettingsSearch({
     index,
@@ -231,8 +237,8 @@ function UserSettingsPage({
       );
     case "notifications":
       return (
-        <SettingsPage title="Notifications" description="What Raven tells you about while you are in another app or it is in the tray.">
-          <NotificationSettingsPanel />
+        <SettingsPage title="Notifications" description={isDesktopApp ? "What Raven tells you about while you are in another app or it is in the tray." : "What Raven tells you about while you are in another app or your phone is locked."}>
+          <NotificationSettingsPanel properties={data.serverProperties.properties} />
           <RavenMessagesSetting data={data} />
         </SettingsPage>
       );
@@ -256,7 +262,7 @@ function UserSettingsPage({
       return (
         <SettingsPage title="About">
           <SettingsRows>
-            <SettingsReadOnlyRow label="Version" value={updater.state?.currentVersion ?? "…"} />
+            <SettingsReadOnlyRow label="Version" value={updater.state?.currentVersion ?? (isDesktopApp ? "…" : RAVEN_CLIENT_VERSION)} />
             {onNavigate ? (
               <SettingsRow
                 label="Open-source licences"
@@ -405,7 +411,7 @@ function SwatchRow<Id extends string>({
   return (
     <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2.5">
       <div className="text-body">{swatches.find((swatch) => swatch.id === selected)?.label}</div>
-      <div role="radiogroup" aria-label={label} className="flex items-center gap-2.5">
+      <div role="radiogroup" aria-label={label} className="flex flex-wrap items-center justify-end gap-2.5">
         {swatches.map((swatch) => (
           <Tooltip key={swatch.id} label={swatch.label}>
             <button

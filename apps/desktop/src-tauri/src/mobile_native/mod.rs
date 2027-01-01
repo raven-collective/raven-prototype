@@ -3,6 +3,8 @@
 //! `crate::media_eligibility`. Nothing here owns admission, heartbeat or reconnect.
 
 pub mod camera;
+#[cfg(mobile)]
+pub mod device;
 pub mod gate;
 #[cfg(mobile)]
 pub mod media;

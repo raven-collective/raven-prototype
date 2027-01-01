@@ -168,7 +168,7 @@ export function HomeView({
           ) : nobodyAround ? (
             <EmptyState
               title="It’s quiet right now"
-              text={`Nobody is in a ${nestSingular} and nobody is open to talk. Open one of your ${data.labels.treePlural.toLowerCase()} from the sidebar, and the people there will see it.`}
+              text={`Nobody is in a ${nestSingular} and nobody is open to talk. Open one of your ${data.labels.treePlural.toLowerCase()}, and the people there will see it.`}
             >
               {canCreate ? (
                 <Button size="sm" variant="secondary" onClick={() => setCreateTreeOpen(true)}>

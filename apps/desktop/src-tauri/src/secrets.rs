@@ -1,6 +1,7 @@
 //! Secrets the main window keeps in the operating system's credential store: the macOS
 //! Keychain, Windows Credential Manager, or the Secret Service on Linux (GNOME Keyring,
-//! KWallet). Raven keeps its sign-in sessions here instead of in the webview's storage.
+//! KWallet). On Android they are encrypted with a key in the Android Keystore. Raven keeps
+//! its sign-in sessions here instead of in the webview's storage.
 //!
 //! Only the main window may call these commands. When no credential store is reachable
 //! (a Linux session without a Secret Service, for example) the commands fail with
@@ -10,6 +11,7 @@ use serde::Serialize;
 use tauri::WebviewWindow;
 
 /// The service name every Raven secret is filed under.
+#[cfg(not(mobile))]
 const SERVICE: &str = "app.raven.desktop";
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -48,14 +50,6 @@ fn check_label(label: &str, key: &str) -> Result<(), SecretError> {
     Ok(())
 }
 
-fn entry(key: &str) -> Result<keyring::Entry, SecretError> {
-    keyring::Entry::new(SERVICE, key).map_err(unavailable)
-}
-
-fn unavailable(err: keyring::Error) -> SecretError {
-    SecretError::Unavailable(err.to_string())
-}
-
 /// Whether the credential store answers, for Settings › System check. Reads nothing Raven
 /// did not write, and drops what it reads.
 #[cfg(not(mobile))]
@@ -70,35 +64,79 @@ pub(crate) fn store_answers() -> Result<(), String> {
 #[tauri::command]
 pub async fn secret_get(window: WebviewWindow, key: String) -> Result<Option<String>, SecretError> {
     check(&window, &key)?;
-    // The platform stores can block (a Keychain prompt, a D-Bus round trip): keep them
-    // off the main thread.
-    tauri::async_runtime::spawn_blocking(move || match entry(&key)?.get_password() {
-        Ok(value) => Ok(Some(value)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(err) => Err(unavailable(err)),
-    })
-    .await
-    .map_err(|err| SecretError::Unavailable(err.to_string()))?
+    store::get(&window, key).await.map_err(SecretError::Unavailable)
 }
 
 #[tauri::command]
 pub async fn secret_set(window: WebviewWindow, key: String, value: String) -> Result<(), SecretError> {
     check(&window, &key)?;
-    tauri::async_runtime::spawn_blocking(move || entry(&key)?.set_password(&value).map_err(unavailable))
-        .await
-        .map_err(|err| SecretError::Unavailable(err.to_string()))?
+    store::set(&window, key, value).await.map_err(SecretError::Unavailable)
 }
 
 /// Removes the secret; removing one that does not exist succeeds.
 #[tauri::command]
 pub async fn secret_delete(window: WebviewWindow, key: String) -> Result<(), SecretError> {
     check(&window, &key)?;
-    tauri::async_runtime::spawn_blocking(move || match entry(&key)?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(err) => Err(unavailable(err)),
-    })
-    .await
-    .map_err(|err| SecretError::Unavailable(err.to_string()))?
+    store::delete(&window, key).await.map_err(SecretError::Unavailable)
+}
+
+/// `keyring` has no Android backend: it would answer and keep secrets in memory only, so
+/// everyone was signed out when the app restarted.
+#[cfg(mobile)]
+mod store {
+    use tauri::{Manager, WebviewWindow};
+
+    pub async fn get(window: &WebviewWindow, key: String) -> Result<Option<String>, String> {
+        raven_mobile_native::secret_get(window.app_handle(), key).await
+    }
+
+    pub async fn set(window: &WebviewWindow, key: String, value: String) -> Result<(), String> {
+        raven_mobile_native::secret_set(window.app_handle(), key, value).await
+    }
+
+    pub async fn delete(window: &WebviewWindow, key: String) -> Result<(), String> {
+        raven_mobile_native::secret_delete(window.app_handle(), key).await
+    }
+}
+
+/// The platform stores can block (a Keychain prompt, a D-Bus round trip), so each call runs
+/// off the main thread.
+#[cfg(not(mobile))]
+mod store {
+    use super::SERVICE;
+    use keyring::{Entry, Error};
+    use tauri::WebviewWindow;
+
+    async fn run<T: Send + 'static>(
+        key: String,
+        work: impl FnOnce(Entry) -> keyring::Result<T> + Send + 'static,
+    ) -> Result<T, String> {
+        tauri::async_runtime::spawn_blocking(move || Entry::new(SERVICE, &key).and_then(work))
+            .await
+            .map_err(|err| err.to_string())?
+            .map_err(|err| err.to_string())
+    }
+
+    pub async fn get(_: &WebviewWindow, key: String) -> Result<Option<String>, String> {
+        run(key, |entry| match entry.get_password() {
+            Ok(value) => Ok(Some(value)),
+            Err(Error::NoEntry) => Ok(None),
+            Err(err) => Err(err),
+        })
+        .await
+    }
+
+    pub async fn set(_: &WebviewWindow, key: String, value: String) -> Result<(), String> {
+        run(key, move |entry| entry.set_password(&value)).await
+    }
+
+    pub async fn delete(_: &WebviewWindow, key: String) -> Result<(), String> {
+        run(key, |entry| match entry.delete_credential() {
+            Err(Error::NoEntry) => Ok(()),
+            other => other,
+        })
+        .await
+    }
 }
 
 #[cfg(test)]

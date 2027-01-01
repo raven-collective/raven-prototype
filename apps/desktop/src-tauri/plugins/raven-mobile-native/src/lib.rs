@@ -177,6 +177,39 @@ pub async fn save_to_downloads<R: Runtime>(
     Ok(())
 }
 
+#[derive(Serialize)]
+struct SecretArgs {
+    name: String,
+    value: String,
+}
+#[derive(Deserialize)]
+struct Secret {
+    value: Option<String>,
+}
+
+/// Reads a secret kept with a key from the Android Keystore.
+pub async fn secret_get<R: Runtime>(
+    app: &AppHandle<R>,
+    name: String,
+) -> Result<Option<String>, String> {
+    let secret: Secret = call(app, "secretGet", SecretArgs { name, value: String::new() }).await?;
+    Ok(secret.value)
+}
+
+pub async fn secret_set<R: Runtime>(
+    app: &AppHandle<R>,
+    name: String,
+    value: String,
+) -> Result<(), String> {
+    let _: Secret = call(app, "secretSet", SecretArgs { name, value }).await?;
+    Ok(())
+}
+
+pub async fn secret_delete<R: Runtime>(app: &AppHandle<R>, name: String) -> Result<(), String> {
+    let _: Secret = call(app, "secretDelete", SecretArgs { name, value: String::new() }).await?;
+    Ok(())
+}
+
 #[no_mangle]
 pub extern "system" fn Java_app_raven_mobilenative_RavenMobileNativePlugin_nativeInitialize(
     env: jni::JNIEnv<'_>,

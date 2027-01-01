@@ -129,6 +129,13 @@ pub(crate) async fn follow_views(
     }
 }
 
+/// Android always answers that the window is not visible, which paused everyone's video.
+#[cfg(mobile)]
+fn window_hidden(app: &AppHandle, _label: &str) -> bool {
+    !crate::mobile_native::media::in_front(app)
+}
+
+#[cfg(not(mobile))]
 fn window_hidden(app: &AppHandle, label: &str) -> bool {
     app.get_webview_window(label).is_some_and(|window| {
         window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true)

@@ -68,7 +68,7 @@ export function CallChat({ roomId, at, groups, nestId, chat, data, media, entry,
   const navigate = useCallback((view: RavenView) => (view.kind === "chat" ? onRoom(view.id, view.at) : onNavigate(view)), [onNavigate, onRoom]);
   const name = groups.flatMap((group) => group.rooms).find((room) => room.id === roomId)?.name ?? "Chat";
   return (
-    <aside aria-label="Chat beside the call" className="flex min-h-0 w-[350px] max-w-[50%] shrink-0 animate-fade-in flex-col bg-secondary/40">
+    <aside aria-label="Chat beside the call" className="flex min-h-0 w-[350px] max-w-[50%] shrink-0 animate-fade-in flex-col bg-secondary/40 max-sm:absolute max-sm:inset-0 max-sm:z-30 max-sm:w-full max-sm:max-w-none max-sm:bg-card">
       <div className="flex h-12 shrink-0 items-center gap-1 pl-2 pr-3">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

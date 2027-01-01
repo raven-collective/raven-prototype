@@ -111,7 +111,7 @@ Response:
 ```json
 {
   "name": "Raven",
-  "description": "Desktop RTC for private Nests",
+  "description": "A place to talk with your people",
   "avatar": "",
   "rtcServerUrl": "ws://127.0.0.1:7880",
   "properties": {

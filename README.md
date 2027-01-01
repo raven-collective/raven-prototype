@@ -95,7 +95,7 @@ Optional environment variables:
 ```powershell
 $env:RAVEN_API_ADDR="127.0.0.1:6977"
 $env:RAVEN_SERVER_NAME="Raven"
-$env:RAVEN_SERVER_DESCRIPTION="Desktop RTC for private Nests"
+$env:RAVEN_SERVER_DESCRIPTION="A place to talk with your people"
 $env:RAVEN_SERVER_AVATAR=""
 $env:DATABASE_URL="postgres://raven:change-me@127.0.0.1:5432/raven?sslmode=disable"
 $env:LIVEKIT_URL="ws://127.0.0.1:7880"

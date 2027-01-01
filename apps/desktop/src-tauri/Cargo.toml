@@ -44,9 +44,6 @@ sha2 = "0.11"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Sign-in sessions in the OS credential store (Keychain, Credential Manager, Secret
-# Service). The Secret Service client is pure Rust (zbus), so Linux builds need no libdbus.
-keyring = { version = "=3.6.3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 thiserror = "2"
 uuid = { version = "1", features = ["serde", "v4"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
@@ -94,6 +91,10 @@ ndarray = { version = "0.15", optional = true }
 raven-mobile-native = { path = "plugins/raven-mobile-native" }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
+# Not on Android, where it has no backend and keeps nothing (see src/secrets.rs).
+# Sign-in sessions in the OS credential store (Keychain, Credential Manager, Secret
+# Service). The Secret Service client is pure Rust (zbus), so Linux builds need no libdbus.
+keyring = { version = "=3.6.3", features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 # Native camera capture (MSMF on Windows, AVFoundation on macOS, V4L2 on Linux).
 nokhwa = { version = "0.10", features = ["input-native"] }
 

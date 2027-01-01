@@ -254,7 +254,7 @@ func New(db *database.DB) *Server {
 	}
 	serverDescription := strings.TrimSpace(os.Getenv("RAVEN_SERVER_DESCRIPTION"))
 	if serverDescription == "" {
-		serverDescription = "Desktop RTC for private Nests"
+		serverDescription = "A place to talk with your people"
 	}
 	serverAvatar := strings.TrimSpace(os.Getenv("RAVEN_SERVER_AVATAR"))
 	sessionStorage := database.NewSessionStorage(db)
@@ -677,7 +677,7 @@ func (s *Server) getServerProperties(c *fiber.Ctx) error {
 	}
 	return c.JSON(ServerProperties{
 		Name:         fallbackString(storedName, fallbackString(s.serverName, "Raven")),
-		Description:  fallbackString(s.serverDescription, "Desktop RTC for private Nests"),
+		Description:  fallbackString(s.serverDescription, "A place to talk with your people"),
 		Avatar:       avatar,
 		RTCServerURL: fallbackString(s.liveKitURL, "ws://127.0.0.1:7880"),
 		// Lets a client tell that this server has text chat, and its limits, before it

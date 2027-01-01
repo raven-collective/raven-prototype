@@ -1241,7 +1241,7 @@ export class ApiClient {
   fallbackServerProperties(): ServerProperties {
     return {
       name: "Raven",
-      description: "Desktop RTC for private Nests",
+      description: "A place to talk with your people",
       avatar: "",
       rtcServerUrl: "",
       properties: {},

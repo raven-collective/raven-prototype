@@ -79,12 +79,18 @@ fn worth_polling(app: &AppHandle) -> bool {
     if in_call {
         return true;
     }
-    let Some(window) = app.get_webview_window("main") else {
-        return true;
-    };
-    let visible = window.is_visible().unwrap_or(true);
-    let minimized = window.is_minimized().unwrap_or(false);
-    visible && !minimized
+    // Android always answers that the window is not visible.
+    #[cfg(mobile)]
+    return crate::mobile_native::media::in_front(app);
+    #[cfg(not(mobile))]
+    {
+        let Some(window) = app.get_webview_window("main") else {
+            return true;
+        };
+        let visible = window.is_visible().unwrap_or(true);
+        let minimized = window.is_minimized().unwrap_or(false);
+        visible && !minimized
+    }
 }
 
 pub fn spawn_device_watcher(app: AppHandle) {

@@ -31,6 +31,7 @@ import androidx.core.content.ContextCompat
 import app.raven.mobilenative.plugin.R
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -71,6 +72,9 @@ class ReachArgs { var on: Boolean = false }
 class SaveArgs { lateinit var path: String; lateinit var name: String; var contentType: String = "application/octet-stream" }
 
 @InvokeArg
+class SecretArgs { lateinit var name: String; var value: String = "" }
+
+@InvokeArg
 class ListenArgs { lateinit var events: Channel }
 
 @TauriPlugin(permissions = [
@@ -91,7 +95,9 @@ class RavenMobileNativePlugin(private val activity: Activity) : Plugin(activity)
     private var page: android.webkit.WebView? = null
     private var reaching = false
     private var notificationId = 100
+    private val secrets = SecretStore(activity.applicationContext)
     private companion object {
+        const val CANVAS = 0xFF0F0E0D.toInt()
         const val NOTIFICATION_REQUEST_CODE = 0x524E
         const val PEOPLE_CHANNEL = "people"
     }
@@ -110,6 +116,13 @@ class RavenMobileNativePlugin(private val activity: Activity) : Plugin(activity)
     override fun load(webView: android.webkit.WebView) {
         page = webView
         val content = activity.findViewById<android.view.View>(android.R.id.content)
+        // Raven is dark whatever the phone's own setting is, and so is the room behind the system bars.
+        activity.window.decorView.setBackgroundColor(CANVAS)
+        WindowCompat.getInsetsController(activity.window, content).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) activity.window.isNavigationBarContrastEnforced = false
         ViewCompat.setOnApplyWindowInsetsListener(content) { view, windowInsets ->
             val types = WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             val insets = windowInsets.getInsets(types)
@@ -132,6 +145,26 @@ class RavenMobileNativePlugin(private val activity: Activity) : Plugin(activity)
         if (invoke.parseArgs(FocusArgs::class.java).acquire) acquireFocus() else releaseFocus()
         val result = JSObject(); result.put("focused", focused)
         invoke.resolve(result)
+    }
+
+    /** Answers with the saved value, or with nothing when there is none. */
+    @Command
+    fun secretGet(invoke: Invoke) = secret(invoke) { secrets.get(it.name) }
+
+    @Command
+    fun secretSet(invoke: Invoke) = secret(invoke) { secrets.set(it.name, it.value); null }
+
+    @Command
+    fun secretDelete(invoke: Invoke) = secret(invoke) { secrets.delete(it.name); null }
+
+    private fun secret(invoke: Invoke, work: (SecretArgs) -> String?) {
+        try {
+            val result = JSObject()
+            work(invoke.parseArgs(SecretArgs::class.java))?.let { result.put("value", it) }
+            invoke.resolve(result)
+        } catch (error: Exception) {
+            invoke.reject("The phone's keystore did not answer: ${error.message}")
+        }
     }
 
     private val inFront get() = (activity as LifecycleOwner).lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)

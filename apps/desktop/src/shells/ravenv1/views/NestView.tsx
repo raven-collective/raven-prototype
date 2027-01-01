@@ -199,7 +199,7 @@ export function NestView({
       />
     );
     return (
-      <div className="flex min-h-0 min-w-0 flex-1">
+      <div className="relative flex min-h-0 min-w-0 flex-1">
         {stage}
         {beside && besideKnown ? (
           <CallChat

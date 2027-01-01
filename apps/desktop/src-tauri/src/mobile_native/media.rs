@@ -130,6 +130,12 @@ pub fn require_camera(app: &AppHandle) -> Result<u64, String> {
     Ok(epoch)
 }
 
+/// Whether Raven is the app on the screen.
+pub fn in_front(app: &AppHandle) -> bool {
+    app.try_state::<MobileNativeMedia>()
+        .is_none_or(|media| media.read(|inner| inner.gate.foreground).unwrap_or(true))
+}
+
 /// Whether a foreground-only action (the permission dialog) still belongs to `epoch`.
 pub fn epoch_matches(app: &AppHandle, epoch: u64) -> bool {
     app.state::<MobileNativeMedia>()

@@ -27,10 +27,9 @@ import {
   type RuleGroup,
   type TreeAccess,
 } from "@/lib/roomAccess";
-import { EmptyState, NestGlyph, PersonAvatar, SectionLabel } from "../atoms";
+import { EmptyState, NestGlyph, PersonAvatar, SectionLabel, SegmentedChoice } from "../atoms";
 import { SettingsHint, SettingsPage, SettingsRows, SettingsSection } from "../SettingsScaffold";
 import { displayNameFor, type RavenShellData } from "../state";
-import { SegmentedChoice } from "../UserSettings";
 import { useHideGuard, useTreeAccess, useTreeRooms, type TreeRooms } from "../useTreeAccess";
 import { HideRoomsConfirm, RoomAccessDialog, type AccessDraft } from "./RoomAccessDialog";
 

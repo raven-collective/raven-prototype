@@ -249,6 +249,11 @@ Raven tries UDP first, then `7881/tcp`, and uses the relay only when neither wor
 and video are encrypted between each person and your server, as always. The relay needs
 `LIVEKIT_NODE_IP` to be a public address: LiveKit refuses to relay to private ones.
 
+The relay runs inside LiveKit and reaches LiveKit's own media port through that public address, so
+the packets leave the container and come back in through the host. A host firewall that drops
+incoming packets by default has to accept `50002/udp` from Docker's networks (`br-*`) as well.
+Otherwise the relay starts and answers, but calls through it never connect.
+
 ## Notifications for the web app
 
 The desktop and Android apps notify people over their own connection to your server. A browser

@@ -227,3 +227,7 @@ debug-assertions = false
 [profile.dev.package.realfft]
 opt-level = 3
 debug-assertions = false
+
+# livekit with one addition: going back from TCP to UDP. See vendor/livekit/RAVEN.md.
+[patch.crates-io]
+livekit = { path = "vendor/livekit" }

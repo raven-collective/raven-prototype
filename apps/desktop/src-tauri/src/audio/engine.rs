@@ -312,8 +312,13 @@ pub(crate) async fn connect_room_bounded(
     token: String,
     options: RoomOptions,
     mut ticket: ConnectTicket,
-) -> Result<(Room, mpsc::UnboundedReceiver<RoomEvent>), String> {
-    let mut task = handle.spawn(async move { Room::connect(&url, &token, options).await });
+) -> Result<(Arc<Room>, mpsc::UnboundedReceiver<RoomEvent>), String> {
+    let mut task = handle.spawn(async move {
+        let (room, events) = Room::connect(&url, &token, options)
+            .await
+            .map_err(|error| error.to_string())?;
+        crate::call_transport::joined(Arc::new(room), events).await
+    });
     let finished = tokio::select! {
         finished = tokio::time::timeout(ROOM_CONNECT_TIMEOUT, &mut task) => finished,
         () = ticket.cancelled() => {
@@ -324,7 +329,7 @@ pub(crate) async fn connect_room_bounded(
     match finished {
         Ok(joined) => joined
             .map_err(|error| error.to_string())
-            .and_then(|result| result.map_err(|error| error.to_string())),
+            .and_then(|result| result),
         Err(_) => {
             // Dropping the half-made connection is the only way to cancel it.
             task.abort();
@@ -1181,7 +1186,6 @@ impl AudioEngine {
                 return Err(error);
             }
         };
-        let room = Arc::new(room);
         let local_identity =
             base_participant_identity(&room.local_participant().identity().0).to_string();
 

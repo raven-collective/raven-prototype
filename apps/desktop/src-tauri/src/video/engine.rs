@@ -1141,7 +1141,6 @@ impl VideoEngine {
             ticket,
         )
         .await?;
-        let room = Arc::new(room);
         let event_loop = self.spawn_event_loop(app, shared, events);
 
         self.connection = Some(RoomConnection { room, event_loop });
@@ -1168,7 +1167,6 @@ impl VideoEngine {
             ticket,
         )
         .await?;
-        let viewer_room = Arc::new(viewer_room);
         let readers = Arc::new(Mutex::new(HashMap::new()));
         let viewer_connected = Arc::clone(&self.link.viewer_connected);
         viewer_connected.store(true, Ordering::Release);

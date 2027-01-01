@@ -1,6 +1,7 @@
 #!/bin/bash
 # Installs the nftables table "inet raven_fw" atomically. Safe to run again at any time.
-#   input   : default deny; SSH, DHCP, ICMP only.
+#   input   : default deny; SSH, DHCP, ICMP only. Also 50002/udp from containers: the call
+#             relay inside LiveKit reaches LiveKit's own media port by the public address.
 #   forward : traffic that arrives on the uplink and is DNATed into a container. Docker
 #             publishes ports in its own chains and bypasses INPUT, so this is where they
 #             are really filtered. ct original proto-dst is the port as the client sent it.
@@ -31,6 +32,7 @@ table inet raven_fw {
     icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem, echo-request, nd-router-solicit, nd-router-advert, nd-neighbor-solicit, nd-neighbor-advert } limit rate 20/second accept
     udp dport 68 accept
     tcp dport 22 accept
+    iifname "br-*" udp dport 50002 accept
   }
   chain forward {
     type filter hook forward priority -10; policy accept;

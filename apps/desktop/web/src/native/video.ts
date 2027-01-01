@@ -13,6 +13,7 @@ import {
 import { addSharedSound, removeSource } from "./audio";
 import { emit, registerCommands } from "./bus";
 import { setPicture, STREAM_BASE } from "./pictures";
+import { joined } from "./transport";
 import { captureError, clearWatching, coalesced, lossFor, serial, setWatching, waitUntilOpened, watching } from "./shared";
 
 const WATCHING = "raven.watching";
@@ -158,6 +159,7 @@ async function connectViewer(url: string, token: string, held: boolean) {
   });
   try {
     await room.connect(url, token, { autoSubscribe: false });
+    await joined(room);
   } catch (error) {
     if (viewer === room) viewer = null;
     await closeRoom(room);
@@ -199,6 +201,7 @@ async function connectSender(url: string, token: string, held: boolean) {
   });
   try {
     await room.connect(url, token, { autoSubscribe: false });
+    await joined(room);
   } catch (error) {
     if (sender === room) sender = null;
     await closeRoom(room);

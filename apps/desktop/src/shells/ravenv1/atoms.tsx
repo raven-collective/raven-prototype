@@ -300,3 +300,39 @@ export function formatElapsed(ms: number) {
   const pad = (value: number) => String(value).padStart(2, "0");
   return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
 }
+
+/** Three or so short options on one track. */
+export function SegmentedChoice<Id extends string>({
+  label,
+  options,
+  selected,
+  disabled = false,
+  onSelect,
+}: {
+  label: string;
+  options: readonly { id: Id; label: string }[];
+  selected: Id;
+  disabled?: boolean;
+  onSelect: (id: Id) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="flex rounded-control bg-background/60 p-0.5">
+      {options.map((option) => (
+        <button
+          key={option.id}
+          type="button"
+          role="radio"
+          aria-checked={selected === option.id}
+          disabled={disabled}
+          onClick={() => onSelect(option.id)}
+          className={cn(
+            "h-7 rounded-chip px-2.5 text-small transition-colors",
+            selected === option.id ? "bg-accent text-foreground" : "text-muted-foreground enabled:hover:text-foreground",
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}

@@ -16,6 +16,7 @@ mod transfers;
 pub mod attachments;
 pub mod library;
 pub mod audio;
+mod call_transport;
 #[cfg(not(mobile))]
 mod diagnostics;
 #[cfg(not(mobile))]
@@ -204,6 +205,8 @@ pub fn run() {
             audio_get_state,
             audio_get_capabilities,
             audio_get_network_totals,
+            call_transport::call_transport_get,
+            call_transport::call_transport_set,
             audio_get_channel_health,
             audio_list_input_devices,
             audio_list_output_devices,

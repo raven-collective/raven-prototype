@@ -17,6 +17,7 @@ import {
 import { emit, registerCommands } from "./bus";
 import { CueGate, renderCue } from "./cues";
 import { audioContext, CaptureStrip, readLevel, resumeAudio, TrackPlayer } from "./graph";
+import { joined, reportTransportOf } from "./transport";
 import { captureError, coalesced, lossFor, onWatchingChanged, readJson, serial, waitUntilOpened, watching, writeJson } from "./shared";
 
 const METER_MS = 120;
@@ -50,6 +51,7 @@ const state: AudioMixerState = {
 };
 
 let room: Room | null = null;
+reportTransportOf(() => room);
 let held = false;
 let receiving = true;
 let callActive = false;
@@ -515,6 +517,7 @@ async function connect(url: string, token: string, hold: boolean) {
     });
   try {
     await next.connect(url, token, { autoSubscribe: false });
+    await joined(next);
   } catch (error) {
     if (mine()) {
       await closeRoom();

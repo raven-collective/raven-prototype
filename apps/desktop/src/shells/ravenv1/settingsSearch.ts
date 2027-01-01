@@ -221,6 +221,11 @@ function pages({ labels, mac }: SettingsSearchContext): PageSpec[] {
           ],
         },
         {
+          title: "Call connection",
+          keywords: ["udp", "tcp", "blocked network", "firewall", "transport"],
+          items: ["How calls travel"],
+        },
+        {
           title: "Network activity",
           keywords: ["bandwidth", "data usage", "bitrate", "traffic"],
           items: ["Show network activity", { title: "Connection", keywords: ["ping", "latency", "round trip"] }],

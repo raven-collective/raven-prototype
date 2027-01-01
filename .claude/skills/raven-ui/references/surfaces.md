@@ -134,8 +134,9 @@ Escape empties the field and then closes. Archived conversations are found here.
 - Centre: microphone, camera, screen, hearing (`DockControl`). The first, second and
   fourth have a chevron popover: device list, the few switches that matter, a test.
 - Right: a "Device problem" chip when `media.lastError` is set, the call chip (returns
-  to the nest) and Leave while in a call, the network readout (in a call, at 1100px or
-  wider), and the Mixer button (icon alone below 1100px, with the word "Mixer" from 1100px).
+  to the nest) and Leave while in a call, the network readout (opt-in, in a call, at 1100px or
+  wider; its panel also says whether the call is on UDP or TCP and switches between them,
+  and on TCP a small "TCP" shows at any width even with the readout off), and the Mixer button (icon alone below 1100px, with the word "Mixer" from 1100px).
 
 The same controls are reused in the fullscreen overlay, so a new dock control appears
 there too.

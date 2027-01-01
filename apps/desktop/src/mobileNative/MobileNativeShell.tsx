@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { ArrivalToasts } from "@/shells/ravenv1/ArrivalToasts";
 import { LiveDot } from "@/shells/ravenv1/atoms";
 import { CameraMenu, MicMenu, OutputMenu } from "@/shells/ravenv1/DeviceDock";
+import { NetworkActivityIndicator } from "@/shells/ravenv1/NetworkActivityIndicator";
 import { DockEntry } from "@/shells/ravenv1/DockEntry";
 import { useShowHand } from "@/shells/ravenv1/dockLayout";
 import { RegionFallback } from "@/shells/ravenv1/RegionFallback";
@@ -36,6 +37,7 @@ import { useCallNotices } from "@/shells/ravenv1/useCallNotices";
 import { useChatState } from "@/shells/ravenv1/useChat";
 import { useLostRoom } from "@/shells/ravenv1/useLostRoom";
 import { useMessageNotifications } from "@/shells/ravenv1/useMessageNotifications";
+import { useNetworkActivity } from "@/shells/ravenv1/useNetworkActivity";
 import type { RavenMediaAdapterState } from "@/shells/ravenv1/useRavenMediaAdapter";
 import { useRoomJoin } from "@/shells/ravenv1/useRoomJoin";
 import { UserSettingsNav } from "@/shells/ravenv1/UserSettings";
@@ -373,6 +375,7 @@ function CallControls({ data, media, entry, view, last, onNavigate }: {
 }) {
   const [picking, setPicking] = useState(false);
   const showHand = useShowHand();
+  const networkActivity = useNetworkActivity(media.activeNestId != null, media.networkActivity);
   const enteringId = entry.enteringNestId !== media.activeNestId ? entry.enteringNestId : null;
   const callName = media.activeNestId ? data.getNest(media.activeNestId)?.name ?? data.labels.nestSingular : "";
   const atCall = view.kind === "nest" && view.id === media.activeNestId;
@@ -397,6 +400,11 @@ function CallControls({ data, media, entry, view, last, onNavigate }: {
   return (
     <footer className={cn("shrink-0 px-2 pt-1", bottom)} aria-label="Call controls">
       {entering}
+      {entering ? null : (
+        <div className="flex justify-center">
+          <NetworkActivityIndicator compact activity={networkActivity} connected={media.phase === "connected" && !media.reconnecting} />
+        </div>
+      )}
       {atCall || entering ? null : (
         <button type="button" onClick={() => onNavigate({ kind: "nest", id: media.activeNestId! })} className="mb-1 flex h-9 w-full items-center justify-center gap-2 rounded-control px-3 hover:bg-secondary">
           {media.reconnecting || media.phase !== "connected" ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-warning" aria-hidden /> : <LiveDot />}

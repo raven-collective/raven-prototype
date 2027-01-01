@@ -62,6 +62,8 @@ pub const APP_COMMANDS: &[&str] = &[
     "audio_get_state",
     "audio_get_capabilities",
     "audio_get_network_totals",
+    "call_transport_get",
+    "call_transport_set",
     "audio_get_channel_health",
     "audio_list_input_devices",
     "audio_list_output_devices",

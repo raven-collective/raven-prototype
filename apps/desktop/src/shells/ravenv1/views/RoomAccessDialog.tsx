@@ -31,10 +31,9 @@ import {
   type RoomRef,
   type TreeAccess,
 } from "@/lib/roomAccess";
-import { NestGlyph, PersonAvatar } from "../atoms";
+import { NestGlyph, PersonAvatar, SegmentedChoice } from "../atoms";
 import { SettingsChoice, SettingsRows } from "../SettingsScaffold";
 import { displayNameFor } from "../state";
-import { SegmentedChoice } from "../UserSettings";
 import type { TreeRooms } from "../useTreeAccess";
 import { PickList, type PickSection } from "./PickList";
 

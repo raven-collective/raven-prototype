@@ -1896,6 +1896,13 @@ pub async fn audio_get_network_totals(
         .map_err(|message| AudioStateError::MediaPublisherFailed { message })
 }
 
+/// The sound's connection, unless the engine is busy or there is no call.
+pub(crate) async fn call_room(state: &SharedAudioEngineState) -> Option<Arc<livekit::Room>> {
+    let runtime = audio_runtime(state).ok()?;
+    let room = runtime.ops.try_lock().ok()?.engine.connected_room();
+    room
+}
+
 #[cfg(not(mobile))]
 pub(crate) fn transfer_call_active(state: &SharedAudioEngineState) -> bool {
     state.read().is_ok_and(|engine| engine.capture_demand.call_active)

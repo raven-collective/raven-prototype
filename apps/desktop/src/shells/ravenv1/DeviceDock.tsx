@@ -50,13 +50,13 @@ import {
 } from "@/lib/outputVolume";
 import { api } from "@/lib/api";
 import { useAvatarVersions } from "@/lib/avatarVersions";
-import { focusPanelOnOpen } from "@/lib/focusHandoff";
 import { personStyle } from "@/lib/personColor";
 import { cn } from "@/lib/utils";
 import { toast } from "@/components/ui/toast";
 import { type VideoQualityProfileId } from "@/lib/video";
-import { Activity, AlertTriangle, ArrowDown, ArrowLeftRight, ArrowUp, Check, ChevronUp, Hand, HeadphoneOff, Headphones, Loader2, Mic, MicOff, MonitorPause, MonitorUp, PhoneOff, Settings, SignalLow, SlidersHorizontal, Video, VideoOff } from "lucide-react";
-import { ElapsedTime, InfoTooltip, LiveDot } from "./atoms";
+import { AlertTriangle, ArrowLeftRight, Check, ChevronUp, Hand, HeadphoneOff, Headphones, Loader2, Mic, MicOff, MonitorPause, MonitorUp, PhoneOff, Settings, SignalLow, SlidersHorizontal, Video, VideoOff } from "lucide-react";
+import { ElapsedTime, LiveDot } from "./atoms";
+import { NetworkActivityIndicator } from "./NetworkActivityIndicator";
 import { displayNameFor, PRESENCE, presenceFromApi, SELECTABLE_PRESENCES, type RavenShellData, type RavenView } from "./state";
 import type { ChatStore } from "@/lib/chat/store";
 import { pendingTarget } from "./Inbox";
@@ -65,13 +65,7 @@ import type { RavenMediaAdapterState } from "./useRavenMediaAdapter";
 import { joinMutedHoldsMic, type LocalVideoStatus } from "./mediaState";
 import { usePushToTalk, type PushToTalkControls } from "./usePushToTalk";
 import { pushToTalkKeyLabel } from "@/lib/pushToTalk";
-import type {
-  MeasuredNetworkCategory,
-  NetworkActivityCategory,
-  NetworkActivitySnapshot,
-  NetworkTransferRate,
-} from "./networkActivity";
-import { connectionNeedsAttention, connectionText, receivedScreenShareQualityNotice, screenShareQualityNotice } from "./networkActivity";
+import type { NetworkActivitySnapshot } from "./networkActivity";
 import { useNetworkActivity } from "./useNetworkActivity";
 import {
   DEFAULT_DOCK_ORDER,
@@ -174,6 +168,7 @@ export function DeviceDock({
   const activeSession = media.activeNestId ? data.getActiveSession(media.activeNestId) ?? null : null;
   const activeNest = media.activeNestId ? data.getNest(media.activeNestId) : undefined;
   const networkActivity = useNetworkActivity(media.activeNestId != null, media.networkActivity);
+  const callConnected = media.phase === "connected" && !media.reconnecting;
   const sendQuality = useSendQuality(media.phase === "connected" && media.activeNestId != null);
   const connected = media.phase === "connected" && media.activeNestId != null;
   // A join that has not landed yet. It can be called off from here on any page.
@@ -684,7 +679,7 @@ export function DeviceDock({
               </Button>
             </>
           ) : null}
-          <NetworkActivityIndicator activity={networkActivity} sendQuality={sendQuality} />
+          <NetworkActivityIndicator activity={networkActivity} connected={callConnected} sendQuality={sendQuality} />
           <Tooltip label={mixerOpen ? "Close mixer" : "Mixer"}>
             <button
               type="button"
@@ -705,7 +700,7 @@ export function DeviceDock({
 
       {fullscreenHost
         ? createPortal(
-            <FullscreenDeviceOverlay networkActivity={networkActivity}>{controls("fullscreen")}</FullscreenDeviceOverlay>,
+            <FullscreenDeviceOverlay networkActivity={networkActivity} connected={callConnected}>{controls("fullscreen")}</FullscreenDeviceOverlay>,
             fullscreenHost,
           )
         : null}
@@ -1580,9 +1575,11 @@ function SendQualityChip({ quality, reading }: { quality: SendQuality; reading: 
 function FullscreenDeviceOverlay({
   children,
   networkActivity,
+  connected,
 }: {
   children: ReactNode;
   networkActivity: NetworkActivitySnapshot;
+  connected: boolean;
 }) {
   const [visible, setVisible] = useState(true);
   const hideTimerRef = useRef<number | null>(null);
@@ -1646,6 +1643,7 @@ function FullscreenDeviceOverlay({
         {children}
         <NetworkActivityIndicator
           activity={networkActivity}
+          connected={connected}
           onOpenChange={(open) => {
             networkMenuOpenRef.current = open;
             if (open) reveal();
@@ -1655,147 +1653,4 @@ function FullscreenDeviceOverlay({
       </div>
     </div>
   );
-}
-
-function NetworkActivityIndicator({
-  activity,
-  sendQuality,
-  onOpenChange,
-}: {
-  activity: NetworkActivitySnapshot;
-  sendQuality?: { quality: SendQuality; reading: SendQualityReading | null };
-  onOpenChange?: (open: boolean) => void;
-}) {
-  const rateCategories = activity.categories.filter(
-    (category): category is Exclude<NetworkActivityCategory, "connection" | "other"> => category !== "connection" && category !== "other",
-  );
-  const showRates = rateCategories.length > 0 && activity.directions.length > 0;
-  const showConnection = activity.categories.includes("connection");
-  // Outside a call there is nothing to measure, so there is nothing to show.
-  if (!activity.enabled || !activity.active || (!showRates && !showConnection)) return null;
-
-  const connectionLine = connectionText(activity.connection);
-  const connectionWarning = connectionNeedsAttention(activity.connection);
-  const summary = selectedNetworkSummary(activity);
-  const summaryText = networkSummaryText(activity, summary);
-  const sendingShareQuality = screenShareQualityNotice(activity.screenShareQuality, activity.screenShareCaptureFps);
-  const receivingShareQuality = receivedScreenShareQualityNotice(activity.screenShareQuality);
-  const measuring = !activity.active || !summary || activity.updatedAt == null;
-  return (
-    <Popover onOpenChange={onOpenChange}>
-      <Tooltip label="Network activity">
-        <PopoverTrigger asChild>
-          <button
-            type="button"
-            aria-label={showRates ? `Network activity: ${summaryText}` : "Network activity"}
-            className="hidden h-9 shrink-0 items-center gap-2 rounded-control px-2 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground data-[state=open]:bg-secondary min-[1100px]:flex"
-          >
-            {/* Connection reads only in the popover, so with no rates the icon is what opens it. */}
-            {!showRates ? <Activity className="h-4 w-4" /> : measuring ? (
-              <span className="text-caption">{summaryText}</span>
-            ) : (
-              <span className="rv-mono flex flex-col items-start text-caption leading-[14px] tabular-nums">
-                {activity.directions.includes("incoming") ? <span className="flex items-center gap-1"><ArrowDown className="h-3 w-3" />{formatBitrate(summary.incoming)}</span> : null}
-                {activity.directions.includes("outgoing") ? <span className="flex items-center gap-1"><ArrowUp className="h-3 w-3" />{formatBitrate(summary.outgoing)}</span> : null}
-              </span>
-            )}
-          </button>
-        </PopoverTrigger>
-      </Tooltip>
-      <PopoverContent side="top" align="end" className="w-[340px] p-3.5" onOpenAutoFocus={focusPanelOnOpen}>
-        <div className="flex items-center gap-1.5">
-          <div className="text-small font-medium">Network activity</div>
-          <InfoTooltip label="About network activity" align="end">
-            Media only. Total is what Raven measures for audio, video and screen sharing; sign-in, signalling and other system traffic are not included.
-          </InfoTooltip>
-        </div>
-        {sendQuality?.reading ? (
-          <p className={cn("mt-2 text-small", sendQuality.quality === "clear" ? "text-muted-foreground" : "text-warning")}>
-            {sendQualityTitle(sendQuality.quality)}.
-          </p>
-        ) : null}
-        <div className="mt-2 divide-y divide-border/70">
-          {showConnection ? (
-            <div className="flex items-center justify-between gap-4 py-2">
-              <span className="text-small">{NETWORK_CATEGORY_LABELS.connection}</span>
-              <span className={cn("rv-mono text-caption tabular-nums", connectionWarning ? "text-warning" : "text-muted-foreground")}>{connectionLine}</span>
-            </div>
-          ) : null}
-          {showRates ? rateCategories.map((category) => (
-            <NetworkActivityRow key={category} category={category} activity={activity} />
-          )) : null}
-        </div>
-        {sendingShareQuality || receivingShareQuality ? (
-          <div className="mt-3 rounded-control bg-warning/10 px-3 py-2 text-caption text-muted-foreground">
-            <span className="font-medium text-warning">Screen share quality</span>
-            {sendingShareQuality ? <p className="mt-0.5">{sendingShareQuality}</p> : null}
-            {receivingShareQuality ? <p className="mt-0.5">{receivingShareQuality}</p> : null}
-          </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function NetworkActivityRow({
-  category,
-  activity,
-}: {
-  category: Exclude<NetworkActivityCategory, "connection">;
-  activity: NetworkActivitySnapshot;
-}) {
-  const label = NETWORK_CATEGORY_LABELS[category];
-  const rate = activity.rates[category];
-  return (
-    <div className="flex items-center justify-between gap-4 py-2">
-      <span className={cn("text-small", category === "total" && "font-medium")}>{label}</span>
-      <span className="rv-mono flex items-center gap-3 text-caption tabular-nums text-muted-foreground">
-        {activity.directions.includes("incoming") ? <span className="flex items-center gap-1"><ArrowDown className="h-3 w-3" />{formatBitrate(rate.incoming)}</span> : null}
-        {activity.directions.includes("outgoing") ? <span className="flex items-center gap-1"><ArrowUp className="h-3 w-3" />{formatBitrate(rate.outgoing)}</span> : null}
-      </span>
-    </div>
-  );
-}
-
-const NETWORK_CATEGORY_LABELS: Record<NetworkActivityCategory, string> = {
-  audio: "Audio",
-  video: "Video",
-  screenShare: "Screen share",
-  other: "Other",
-  total: "Total",
-  connection: "Connection",
-};
-
-function selectedNetworkSummary(activity: NetworkActivitySnapshot): NetworkTransferRate | null {
-  const measurable = activity.categories.filter(
-    (category): category is MeasuredNetworkCategory => category !== "total" && category !== "other" && category !== "connection",
-  );
-  if (activity.categories.includes("total")) return activity.rates.total;
-  if (measurable.length === 0) return null;
-  return measurable.reduce<NetworkTransferRate>(
-    (sum, category) => ({
-      incoming: sum.incoming + activity.rates[category].incoming,
-      outgoing: sum.outgoing + activity.rates[category].outgoing,
-    }),
-    { incoming: 0, outgoing: 0 },
-  );
-}
-
-function networkSummaryText(activity: NetworkActivitySnapshot, rate: NetworkTransferRate | null) {
-  if (!activity.active) return "No media";
-  if (!rate) return "Not measured";
-  if (activity.updatedAt == null) return "Measuring…";
-  return [
-    activity.directions.includes("incoming") ? `down ${formatBitrate(rate.incoming)}` : null,
-    activity.directions.includes("outgoing") ? `up ${formatBitrate(rate.outgoing)}` : null,
-  ].filter(Boolean).join(", ");
-}
-
-function formatBitrate(bitsPerSecond: number) {
-  if (bitsPerSecond >= 1_000_000) {
-    const value = bitsPerSecond / 1_000_000;
-    return `${value >= 10 ? value.toFixed(1) : value.toFixed(2)} Mbit/s`;
-  }
-  const value = bitsPerSecond / 1_000;
-  return `${value >= 100 ? value.toFixed(0) : value.toFixed(1)} Kbit/s`;
 }

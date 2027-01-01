@@ -39,8 +39,10 @@ import {
   SettingsToggleRow,
   type SettingsCategoryGroup,
 } from "./SettingsScaffold";
-import { InfoTooltip } from "./atoms";
+import { InfoTooltip, SegmentedChoice } from "./atoms";
+import { TRANSPORTS } from "./CallTransport";
 import { isDesktopApp } from "@/lib/platform";
+import { chooseTransport, usePreferredTransport } from "@/lib/callTransport";
 import { cn } from "@/lib/utils";
 import { useShowRoomLabels, writeShowRoomLabels } from "@/lib/roomLabelPreference";
 import { SPEAKING_COLORS, useSpeakingColor, writeSpeakingColor } from "@/lib/speakingColor";
@@ -435,42 +437,6 @@ function SwatchRow<Id extends string>({
   );
 }
 
-/** Three or so short options on one track. */
-export function SegmentedChoice<Id extends string>({
-  label,
-  options,
-  selected,
-  disabled = false,
-  onSelect,
-}: {
-  label: string;
-  options: readonly { id: Id; label: string }[];
-  selected: Id;
-  disabled?: boolean;
-  onSelect: (id: Id) => void;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="flex rounded-control bg-background/60 p-0.5">
-      {options.map((option) => (
-        <button
-          key={option.id}
-          type="button"
-          role="radio"
-          aria-checked={selected === option.id}
-          disabled={disabled}
-          onClick={() => onSelect(option.id)}
-          className={cn(
-            "h-7 rounded-chip px-2.5 text-small transition-colors",
-            selected === option.id ? "bg-accent text-foreground" : "text-muted-foreground enabled:hover:text-foreground",
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 const THEME_SWATCH = (hue: number) => `hsl(${hue} 45% 55%)`;
 const THEME_SWATCHES: readonly { id: ThemeColorId; label: string; background: string }[] = THEME_COLORS.map((color) => ({
   id: color.id,
@@ -805,6 +771,8 @@ function AudioVideoSettings({ data, media, onNavigate }: { data: RavenShellData;
 
       <SoundCueSection media={media} nest={nest} />
 
+      <CallConnectionSection media={media} />
+
       <SettingsSection
         anchor="Network activity"
         title={(
@@ -851,6 +819,32 @@ function AudioVideoSettings({ data, media, onNavigate }: { data: RavenShellData;
         </SettingsRows>
       </SettingsSection>
     </SettingsPage>
+  );
+}
+
+/** UDP or TCP. The same choice as in the network readout, for when there is no call to change it in. */
+function CallConnectionSection({ media }: { media: RavenMediaAdapterState }) {
+  const choice = usePreferredTransport();
+  return (
+    <SettingsSection title="Call connection" description="Kept on this device. Network activity, below, says which one a call uses. Without it, you are told when a call is on TCP.">
+      <SettingsRows>
+        <SettingsRow
+          label="How calls travel"
+          description={choice === "udp"
+            ? "UDP has the least delay. If a network blocks it, Raven moves the call to TCP and tells you."
+            : "TCP gets through networks that block or limit UDP. Voices may arrive a little later."}
+          control={(
+            <SegmentedChoice
+              label="How calls travel"
+              options={TRANSPORTS}
+              selected={choice}
+              disabled={media.busy}
+              onSelect={(transport) => void chooseTransport(transport, media.activeNestId != null).catch(() => undefined)}
+            />
+          )}
+        />
+      </SettingsRows>
+    </SettingsSection>
   );
 }
 

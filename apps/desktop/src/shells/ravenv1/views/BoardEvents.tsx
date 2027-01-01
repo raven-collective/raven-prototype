@@ -14,7 +14,7 @@ import { activeNotes, fromLocalInput, toLocalInput } from "@/lib/notes";
 import { cn } from "@/lib/utils";
 import { SettingsRows, SettingsSection } from "../SettingsScaffold";
 import type { RavenShellData } from "../state";
-import { SegmentedChoice } from "../UserSettings";
+import { SegmentedChoice } from "../atoms";
 import { useSpaceMentions } from "../useSpaceMentions";
 import { MAX_NOTES } from "./BoardNotes";
 

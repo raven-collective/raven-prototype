@@ -1,6 +1,7 @@
 // Choosing messages in a conversation, to forward or save several at once. These are the
 // pure parts; null means the conversation is not in selection mode.
 
+import { HAND_OVER } from "./attachments";
 import type { ChatMessage } from "./types";
 
 /** How many messages one forward or save may take. */
@@ -12,9 +13,9 @@ export interface MessageSelection {
   anchor: string;
 }
 
-/** Whether a message can be forwarded or saved: not deleted, and every file in it fully sent. */
+/** Whether a message can be forwarded or saved: not deleted, and every file in it on the server. */
 export function canCopy(message: Pick<ChatMessage, "deletedAt" | "attachments">): boolean {
-  return !message.deletedAt && !message.attachments?.some(({ kind, fileState }) => kind === "file" && (fileState === "uploading" || fileState === "stopped"));
+  return !message.deletedAt && !message.attachments?.some(({ kind, source, fileState }) => kind === "file" && (source === HAND_OVER || fileState === "uploading" || fileState === "stopped"));
 }
 
 /** System lines, deleted messages and files still on their way cannot be chosen. */

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{io, path::PathBuf, time::SystemTime};
 
 pub type Result<T> = std::result::Result<T, TransferError>;
@@ -93,6 +94,10 @@ impl Status {
 pub enum WaitingFor {
     Network,
     Sender,
+    /// A hand-over nobody has asked for yet.
+    Receiver,
+    /// The day's traffic for hand-overs is used up.
+    Limit,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -111,6 +116,9 @@ pub struct Transfer {
     pub slowed: bool,
     pub error: Option<TransferError>,
     pub path: Option<PathBuf>,
+    /// The file goes straight to the other person and is not stored on the server.
+    #[serde(default)]
+    pub hand_over: bool,
 }
 
 impl Transfer {
@@ -139,6 +147,7 @@ impl Transfer {
             slowed: false,
             error: None,
             path: None,
+            hand_over: false,
         }
     }
 
@@ -176,6 +185,25 @@ pub struct Record {
 }
 
 impl Record {
+    /// A file this device hands over. It is served when asked for, not sent at once.
+    pub fn offered(&self) -> bool {
+        self.view.hand_over && self.view.kind == Kind::Upload
+    }
+
+    /// What the whole file adds up to, once every chunk is known: the SHA-256 of the
+    /// chunks' SHA-256s, one after the other.
+    pub fn digest(&self) -> Option<String> {
+        let mut all = Sha256::new();
+        for hash in &self.hashes {
+            let hash = hash.as_ref()?;
+            for pair in hash.as_bytes().chunks(2) {
+                let pair = std::str::from_utf8(pair).ok()?;
+                all.update([u8::from_str_radix(pair, 16).ok()?]);
+            }
+        }
+        Some(hex(&all.finalize()))
+    }
+
     /// A download of a file that is no longer on the server, or never got there.
     pub fn over(&self, code: &str) -> bool {
         self.view.kind == Kind::Download && matches!(code, "gone" | "stopped")

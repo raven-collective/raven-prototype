@@ -1,4 +1,5 @@
 import type { CallHost, CaptureKind } from "@/lib/callHost";
+import { setInCall } from "@/lib/inCall";
 import { primeMicrophone, startAudio } from "./audio";
 
 const GRANTED_KEY = "raven.web.captureGranted";
@@ -28,10 +29,9 @@ function note(kind: CaptureKind, allowed: boolean) {
 }
 for (const kind of ["microphone", "camera"] as const) void ask(kind).then((state) => state && note(kind, state === "granted"));
 
-let active = false;
 const ended = new Set<() => void>();
 /** Whether this page is in a call, or on its way into one. */
-export const inCall = () => active;
+export { inCall } from "@/lib/inCall";
 export function onCallEnded(run: () => void): () => void {
   ended.add(run);
   return () => ended.delete(run);
@@ -44,12 +44,12 @@ export function onCallEnded(run: () => void): () => void {
 export function createWebCallHost(): CallHost {
   return {
     beginCall: async (call) => {
-      active = true;
+      setInCall(true);
       void startAudio();
       if (!call?.listenOnly) void primeMicrophone().then((allowed) => note("microphone", allowed));
     },
     endCall: async () => {
-      active = false;
+      setInCall(false);
       for (const run of [...ended]) run();
     },
     requestCapture: async (kind) => {

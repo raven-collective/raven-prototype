@@ -2,6 +2,7 @@ use super::{
     disk, grants,
     net::{self, Api, Failure},
     priority::Priority,
+    serve,
     types::*,
     worker,
 };
@@ -14,7 +15,7 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Manager as _};
-use tokio::{sync::Mutex as AsyncMutex, task::JoinHandle, time::Instant};
+use tokio::{sync::{Mutex as AsyncMutex, Notify}, task::JoinHandle, time::Instant};
 use tokio_util::sync::CancellationToken;
 
 const MAX_UPLOADS: usize = 2;
@@ -23,6 +24,9 @@ const MAX_DOWNLOADS: usize = 3;
 /// a large video to finish.
 const SMALL: u64 = 16 * 1024 * 1024;
 const EXTRA_SMALL: usize = 2;
+/// Files being received straight from someone. They may wait for days, so they do not take
+/// the places above.
+const MAX_HAND_OVERS: usize = 8;
 const EVENT_INTERVAL: Duration = Duration::from_millis(250);
 
 #[derive(Default, Serialize, Deserialize)]
@@ -36,6 +40,9 @@ struct Book {
 struct PendingStop {
     conversation: String,
     attachment: String,
+    /// A hand-over that arrived whole, rather than an upload given up.
+    #[serde(default)]
+    received: bool,
 }
 
 impl Book {
@@ -116,6 +123,7 @@ struct Job {
     stop: CancellationToken,
     task: JoinHandle<()>,
     kind: Kind,
+    hand_over: bool,
 }
 
 struct Session {
@@ -126,6 +134,10 @@ struct Session {
     stop: CancellationToken,
     verifier: Option<JoinHandle<()>>,
     stopper: Option<JoinHandle<()>>,
+    /// Brings the files this device hands over to whoever asks for them.
+    server: Option<JoinHandle<()>>,
+    /// Told when those files change.
+    offers: Arc<Notify>,
     jobs: HashMap<String, Job>,
     suspended: HashSet<String>,
     last_event: HashMap<String, Instant>,
@@ -215,6 +227,8 @@ impl Transfers {
             stop,
             verifier: None,
             stopper: None,
+            server: None,
+            offers: Arc::new(Notify::new()),
             jobs: HashMap::new(),
             last_event: HashMap::new(),
             suspended: HashSet::new(),
@@ -274,6 +288,9 @@ impl Transfers {
                 let _ = job.task.await;
             }
             if let Some(task) = old.stopper {
+                let _ = task.await;
+            }
+            if let Some(task) = old.server {
                 let _ = task.await;
             }
             if let Some(task) = old.verifier {
@@ -385,6 +402,13 @@ impl Transfers {
         *old = record.clone();
         if old.view.state == Status::Complete {
             old.hashes = Vec::new();
+            if state_changed && old.view.hand_over && old.view.kind == Kind::Download {
+                session.book.stops.push(PendingStop {
+                    conversation: record.view.conversation_id.clone(),
+                    attachment: record.view.attachment_id.clone(),
+                    received: true,
+                });
+            }
         }
         if state_changed
             || session
@@ -401,18 +425,129 @@ impl Transfers {
         Ok(())
     }
 
+    /// The files to hand over now, or None when there is nothing left to serve: then the
+    /// task serving them ends.
+    pub(super) fn offered(&self, api: &Api) -> Option<Vec<Record>> {
+        let mut active = self.active.lock().expect("transfer session");
+        let session = active.as_mut().filter(|s| s.api.same_session(api))?;
+        let offers: Vec<_> = session
+            .book
+            .records
+            .values_mut()
+            .filter(|r| r.offered() && r.view.state.scheduled())
+            .filter(|r| !session.suspended.contains(&r.view.id))
+            .take(serve::MAX_OFFERS)
+            .map(|record| {
+                // New records have no chunks yet. A stored file learns them from the server.
+                if record.hashes.is_empty() {
+                    let count = chunk_count(record.view.size, record.chunk_size).unwrap_or(0);
+                    record.hashes = vec![None; count];
+                }
+                record.clone()
+            })
+            .collect();
+        if offers.is_empty() {
+            session.server = None;
+            return None;
+        }
+        Some(offers)
+    }
+
+    /// Changes one of those files' records, if it is still being handed over.
+    pub(super) fn change_offer(&self, api: &Api, id: &str, save: bool, change: impl FnOnce(&mut Record)) {
+        let record = {
+            let active = self.active.lock().expect("transfer session");
+            active
+                .as_ref()
+                .filter(|s| s.api.same_session(api) && !s.suspended.contains(id))
+                .and_then(|s| s.book.records.get(id))
+                .filter(|r| r.view.state.scheduled())
+                .cloned()
+        };
+        if let Some(mut record) = record {
+            change(&mut record);
+            let _ = self.report(&record, save);
+        }
+    }
+
+    /// The server no longer has this offer: it was stopped, ran out or was deleted.
+    pub(super) fn drop_offer(&self, api: &Api, id: &str) {
+        let record = {
+            let mut active = self.active.lock().expect("transfer session");
+            let Some(session) = active.as_mut().filter(|s| s.api.same_session(api)) else {
+                return;
+            };
+            let record = session.book.records.remove(id);
+            let _ = session.book.save(&session.folder);
+            record
+        };
+        if let Some(record) = record {
+            self.remove_event(id);
+            if record.staged {
+                let _ = disk::remove_stage(&record.local);
+            }
+        }
+    }
+
+    /// This device can't read the file any more, or it changed: the offer is taken back.
+    pub(super) fn fail_offer(self: &Arc<Self>, api: &Api, id: &str, err: TransferError) {
+        self.change_offer(api, id, true, |record| {
+            record.view.status(Status::Failed);
+            record.view.error = Some(err);
+        });
+        let mut active = self.active.lock().expect("transfer session");
+        let Some(session) = active.as_mut().filter(|s| s.api.same_session(api)) else {
+            return;
+        };
+        let Some(record) = session.book.records.get(id) else {
+            return;
+        };
+        let stop = PendingStop {
+            conversation: record.view.conversation_id.clone(),
+            attachment: record.view.attachment_id.clone(),
+            received: false,
+        };
+        session.book.stops.push(stop);
+        let _ = session.book.save(&session.folder);
+        self.pump(session);
+    }
+
     fn pump(self: &Arc<Self>, session: &mut Session) {
         if !session.verified {
             return;
         }
-        for (kind, max) in [(Kind::Upload, MAX_UPLOADS), (Kind::Download, MAX_DOWNLOADS)] {
-            let mut running = session.jobs.values().filter(|job| job.kind == kind).count();
+        session.offers.notify_one();
+        if session.server.is_none()
+            && session
+                .book
+                .records
+                .values()
+                .any(|r| r.offered() && r.view.state.scheduled() && !session.suspended.contains(&r.view.id))
+        {
+            session.server = Some(tokio::spawn(serve::run(
+                Arc::clone(self),
+                session.api.clone(),
+                session.stop.clone(),
+                Arc::clone(&session.offers),
+            )));
+        }
+        for (kind, hand_over, max) in [
+            (Kind::Upload, false, MAX_UPLOADS),
+            (Kind::Download, false, MAX_DOWNLOADS),
+            (Kind::Download, true, MAX_HAND_OVERS),
+        ] {
+            let mut running = session
+                .jobs
+                .values()
+                .filter(|job| job.kind == kind && job.hand_over == hand_over)
+                .count();
             let mut ready = session
                 .book
                 .records
                 .values()
                 .filter(|record| {
                     record.view.kind == kind
+                        && record.view.hand_over == hand_over
                         && record.view.state.scheduled()
                         && !session.jobs.contains_key(&record.view.id)
                         && !session.suspended.contains(&record.view.id)
@@ -449,7 +584,7 @@ impl Transfers {
                         owner.pump(session);
                     }
                 });
-                session.jobs.insert(id, Job { stop, task, kind });
+                session.jobs.insert(id, Job { stop, task, kind, hand_over });
             }
         }
         if session.stopper.is_none() && !session.book.stops.is_empty() {
@@ -477,8 +612,10 @@ impl Transfers {
                 stop.clone()
             };
             let path = format!(
-                "/v1/chat/conversations/{}/attachments/{}/file/stop",
-                stop.conversation, stop.attachment
+                "/v1/chat/conversations/{}/attachments/{}/file/{}",
+                stop.conversation,
+                stop.attachment,
+                if stop.received { "received" } else { "stop" }
             );
             match net::send(
                 api.request(Method::POST, &path)
@@ -590,6 +727,7 @@ impl Transfers {
         let stop = (record.view.kind == Kind::Upload).then(|| PendingStop {
             conversation: record.view.conversation_id.clone(),
             attachment: record.view.attachment_id.clone(),
+            received: false,
         });
         if let Some(stop) = &stop {
             session.book.stops.push(stop.clone());

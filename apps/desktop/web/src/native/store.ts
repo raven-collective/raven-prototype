@@ -43,10 +43,22 @@ async function run<T>(store: StoreName, mode: IDBTransactionMode, use: (objects:
   });
 }
 
+const below = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+
 export const store = {
   get: <T>(name: StoreName, key: string) => run<T | undefined>(name, "readonly", (objects) => objects.get(key) as IDBRequest<T | undefined>),
   put: (name: StoreName, key: string, value: unknown) => run(name, "readwrite", (objects) => objects.put(value, key)),
   remove: (name: StoreName, key: string) => run(name, "readwrite", (objects) => objects.delete(key)),
+  /** What is kept under every key that starts with `prefix`, by the rest of the key. */
+  under: async <T>(name: StoreName, prefix: string) => {
+    const found = new Map<string, T>();
+    for (const key of await run(name, "readonly", (objects) => objects.getAllKeys(below(prefix)))) {
+      const value = await run<T | undefined>(name, "readonly", (objects) => objects.get(key) as IDBRequest<T | undefined>);
+      if (value !== undefined) found.set(String(key).slice(prefix.length), value);
+    }
+    return found;
+  },
+  removeUnder: (name: StoreName, prefix: string) => run(name, "readwrite", (objects) => objects.delete(below(prefix))),
   keys: async (name: StoreName) => (await run(name, "readonly", (objects) => objects.getAllKeys())).map(String),
   all: <T>(name: StoreName) => run<T[]>(name, "readonly", (objects) => objects.getAll() as IDBRequest<T[]>),
 };

@@ -50,12 +50,15 @@ export interface Transfer {
   /** Smoothed; 0 while nothing moves. */
   bytesPerSecond: number;
   state: "queued" | "running" | "waiting" | "paused" | "complete" | "failed";
-  waitingFor: "network" | "sender" | null;
+  /** `receiver` and `limit` are for a file that is handed over: nobody has asked for it yet, or the day's traffic is used up. */
+  waitingFor: "network" | "sender" | "receiver" | "limit" | null;
   /** Held back because of a call. */
   slowed: boolean;
   error: { code: TransferErrorCode | string; message: string } | null;
   /** Where a finished download is. */
   path: string | null;
+  /** It goes straight to the other person and is not stored on the server. */
+  handOver?: boolean;
 }
 
 export interface DownloadSettings {
@@ -70,6 +73,7 @@ export interface UploadRequest {
   name: string;
   file: PickedFile;
   chunkSize: number;
+  handOver?: boolean;
 }
 
 export interface DownloadRequest {
@@ -78,6 +82,7 @@ export interface DownloadRequest {
   name: string;
   size: number;
   chunkSize: number;
+  handOver?: boolean;
 }
 
 /** A refused command. `message` is a finished sentence for the person. */
@@ -291,7 +296,7 @@ export class TransferStore {
     if (!this.transfers.has(id)) {
       // Shown at once, so its card never passes through "not being sent".
       this.provisional.add(id);
-      this.put({ id, kind: "upload", conversationId: request.conversationId, attachmentId: id, name: request.name, size: request.file.size, doneBytes: 0, bytesPerSecond: 0, state: "queued", waitingFor: null, slowed: false, error: null, path: null });
+      this.put({ id, kind: "upload", conversationId: request.conversationId, attachmentId: id, name: request.name, size: request.file.size, doneBytes: 0, bytesPerSecond: 0, state: "queued", waitingFor: null, slowed: false, error: null, path: null, ...(request.handOver ? { handOver: true } : {}) });
     }
     try {
       await this.ready(account);

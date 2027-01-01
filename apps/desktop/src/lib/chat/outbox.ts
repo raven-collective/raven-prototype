@@ -142,6 +142,7 @@ function readPrepared(value: unknown): PreparedAttachment | null {
     animated: Boolean(candidate.animated),
     variants,
     ...(file ? { file } : {}),
+    ...(file && candidate.handOver === true ? { handOver: true as const } : {}),
   };
 }
 

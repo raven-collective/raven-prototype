@@ -3,6 +3,7 @@ mod grants;
 mod manager;
 pub(crate) mod net;
 mod priority;
+mod serve;
 pub(crate) mod types;
 mod worker;
 
@@ -214,6 +215,7 @@ pub async fn transfer_upload(
     name: String,
     file: PickedFile,
     chunk_size: u64,
+    hand_over: Option<bool>,
 ) -> Result<Transfer> {
     let account = net::canonical_account(account)?;
     let _command = engine.commands.lock().await;
@@ -230,13 +232,14 @@ pub async fn transfer_upload(
         return Err(error("denied"));
     }
     chunk_count(file.size, chunk_size)?;
-    let view = Transfer::new(
+    let mut view = Transfer::new(
         Kind::Upload,
         conversation_id,
         attachment_id,
         disk::clean_name(&name),
         file.size,
     );
+    view.hand_over = hand_over.unwrap_or_default();
     let path = file.path;
     let transfer = engine.inner().add(
         &account,
@@ -347,17 +350,19 @@ pub async fn transfer_download(
     name: String,
     size: u64,
     chunk_size: u64,
+    hand_over: Option<bool>,
 ) -> Result<Option<Transfer>> {
     let account = net::canonical_account(account)?;
     engine.require(&account)?;
     validate_ids(&conversation_id, &attachment_id)?;
-    let view = Transfer::new(
+    let mut view = Transfer::new(
         Kind::Download,
         conversation_id,
         attachment_id,
         disk::clean_name(&name),
         size,
     );
+    view.hand_over = hand_over.unwrap_or_default();
     if let Some(view) = engine.existing(&account, &view.id) {
         return Ok(Some(view));
     }

@@ -78,7 +78,12 @@ func (s *Server) chatAttachmentCapabilities() map[string]any {
 		size := chatFileMaxBytes()
 		kinds[chatKindFile] = fiber.Map{"variants": map[string]int64{chatFileVariant: size}, "maxBytes": size, "chunkSize": chatFileChunkBytes()}
 	}
-	return fiber.Map{"version": 1, "kinds": kinds, "sources": []string{"stored"}, "maxPerMessage": chatMaxAttachments}
+	limits := fiber.Map{"version": 1, "kinds": kinds, "sources": []string{"stored"}, "maxPerMessage": chatMaxAttachments}
+	if s.handOversOn() {
+		limits["sources"] = []string{"stored", chatSourceHandOver}
+		limits["handOver"] = fiber.Map{"dailyBytes": s.handOverDaily, "days": handOverDays}
+	}
+	return limits
 }
 
 // Readiness is independent of kind: all declared variants must have a stored key.
@@ -94,9 +99,10 @@ func loadChatAttachments(q chatQuerier, where string, args ...any) (map[string][
 	// A library attachment has no variants of its own; it lists its asset's.
 	rows, err := q.Query(`SELECT a.message_id, a.id, a.kind, a.source, a.content_type, a.size_bytes, a.name,
  a.width, a.height, a.duration_ms, a.placeholder, a.meta_json, COALESCE(v.variant, lv.variant), COALESCE(a.asset_id, ''), COALESCE(la.format, ''),
- COALESCE(f.state, ''), COALESCE(f.chunk_bytes, 0)
+ COALESCE(f.state, h.state, ''), COALESCE(f.chunk_bytes, h.chunk_bytes, 0)
  FROM chat_attachments a LEFT JOIN chat_attachment_variants v ON v.attachment_id = a.id
  LEFT JOIN chat_files f ON f.object_key = v.object_key
+ LEFT JOIN chat_hand_overs h ON h.attachment_id = a.id
  LEFT JOIN library_assets la ON la.id = a.asset_id
  LEFT JOIN library_asset_variants lv ON lv.asset_id = a.asset_id AND lv.variant <> 'original' AND lv.object_key IS NOT NULL
  WHERE `+where+` ORDER BY a.message_id, a.position, a.id, COALESCE(v.variant, lv.variant)`, args...)
@@ -289,7 +295,8 @@ func (s *Server) createChatAttachment(c *fiber.Ctx) error {
 	if err := c.BodyParser(&in); err != nil {
 		return errChatInvalidBody
 	}
-	isFile := in.Kind == chatKindFile && s.chatFileStore() != nil
+	isHandOver := in.Kind == chatKindFile && in.Source == chatSourceHandOver && s.handOversOn()
+	isFile := in.Kind == chatKindFile && in.Source != chatSourceHandOver && s.chatFileStore() != nil
 	if isFile {
 		s.chatFileDeclare.Lock()
 		defer s.chatFileDeclare.Unlock()
@@ -331,7 +338,14 @@ func (s *Server) createChatAttachment(c *fiber.Ctx) error {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if isFile {
+	if isHandOver {
+		if err := validateChatFile(in); err != nil {
+			return err
+		}
+		if err := s.handOverAllowedTx(tx, access, user); err != nil {
+			return err
+		}
+	} else if isFile {
 		if err := validateChatFile(in); err != nil {
 			return err
 		}
@@ -361,6 +375,10 @@ func (s *Server) createChatAttachment(c *fiber.Ctx) error {
 	}
 	if n == 0 {
 		if err := tx.QueryRow(`SELECT id FROM chat_attachments WHERE uploader_id = ? AND client_upload_id = ?`, user, in.ClientUploadID).Scan(&id); err != nil {
+			return err
+		}
+	} else if isHandOver {
+		if err := createHandOverTx(tx, id, user, in.Size); err != nil {
 			return err
 		}
 	} else if isFile {

@@ -43,8 +43,12 @@ export interface ChatAttachment {
   /** A GIF or sticker (`source: "library"`): the library asset and what `play` is. */
   assetId?: string;
   format?: "webm" | "webp" | "tgs";
-  /** A file (`kind: "file"`): how far its bytes got. People can download it while it arrives. */
-  fileState?: "uploading" | "complete" | "stopped" | string;
+  /**
+   * A file (`kind: "file"`): how far its bytes got. People can download it while it arrives.
+   * One that is handed over (`source: "handover"`) is "offered", then "received", "stopped"
+   * or "expired".
+   */
+  fileState?: "uploading" | "complete" | "stopped" | "offered" | "received" | "expired" | string;
   /** A file: the size of the pieces it is moved in. */
   chunkSize?: number;
 }
@@ -429,6 +433,8 @@ export interface PreparedAttachment {
   variants: PreparedVariant[];
   /** Set for a file: where it is on this computer. `name` is what others see it called. */
   file?: PickedFile;
+  /** A file that goes straight to the other person and is not stored. */
+  handOver?: true;
 }
 
 /**

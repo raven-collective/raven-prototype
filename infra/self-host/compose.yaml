@@ -139,6 +139,10 @@ services:
       RAVEN_FILES_MAX_MB: ${RAVEN_FILES_MAX_MB:-2048}
       RAVEN_FILES_MIN_FREE_MB: ${RAVEN_FILES_MIN_FREE_MB:-3072}
       RAVEN_FILES_CHUNK_KB: ${RAVEN_FILES_CHUNK_KB:-4096}
+      # Files that pass through to the other person without being stored. "off" turns it off.
+      RAVEN_HAND_OVER: ${RAVEN_HAND_OVER:-on}
+      RAVEN_HAND_OVER_DAILY_GB: ${RAVEN_HAND_OVER_DAILY_GB:-20}
+      RAVEN_HAND_OVER_MBPS: ${RAVEN_HAND_OVER_MBPS:-0}
       # "on" lets the server read the pages people link to in chat, for link previews.
       RAVEN_LINK_PREVIEWS: ${RAVEN_LINK_PREVIEWS:-off}
       # A mailto: or https: address for the makers of browsers turns on notifications for the web

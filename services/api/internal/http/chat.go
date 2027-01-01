@@ -252,6 +252,7 @@ func (s *Server) registerChatRoutes(service fiber.Router) {
 	chat.Post("/saved", s.chatLimiter("open saved", 60, time.Minute), s.chatRoute("open saved", s.openChatSaved))
 	chat.Post("/saved/messages", s.chatLimiter("save", 60, time.Minute), s.chatRoute("save messages", s.saveChatMessages))
 	chat.Post("/forward", s.chatRoute("forward", s.forwardChatMessages))
+	chat.Post("/hand-overs/wait", s.chatRoute("hand-over wait", s.waitHandOvers))
 
 	conversation := chat.Group("/conversations/:id")
 	conversation.Post("/attachments", s.chatLimiter("attach", 60, time.Minute), s.chatRoute("create attachment", s.createChatAttachment))
@@ -262,6 +263,9 @@ func (s *Server) registerChatRoutes(service fiber.Router) {
 	conversation.Put("/attachments/:attachmentId/file/chunks/:chunk", s.chatRoute("upload chunk", s.putChatFileChunk))
 	conversation.Get("/attachments/:attachmentId/file/chunks/:chunk", s.chatRoute("fetch chunk", s.getChatFileChunk))
 	conversation.Get("/attachments/:attachmentId/file/content", s.chatRoute("fetch file", s.getChatFileContent))
+	conversation.Get("/attachments/:attachmentId/file/digest", s.chatRoute("hand-over digest", s.getHandOverDigest))
+	conversation.Post("/attachments/:attachmentId/file/digest", s.chatRoute("hand-over digest", s.setHandOverDigest))
+	conversation.Post("/attachments/:attachmentId/file/received", s.chatRoute("hand-over received", s.receivedHandOver))
 	conversation.Get("", s.chatRoute("get", s.getChatConversation))
 	conversation.Delete("", s.chatRoute("delete conversation", s.deleteChatConversation))
 	conversation.Post("/settings", s.chatLimiter("rename", 30, time.Hour), s.chatRoute("rename", s.updateChatConversation))

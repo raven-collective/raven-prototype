@@ -24,6 +24,10 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
+/// Says why a chunk of a hand-over is not here yet.
+const HAND_OVER_HEADER: &str = "X-Hand-Over";
+/// How long to leave a hand-over alone once the day's limit is reached.
+pub(super) const LIMIT_RECHECK: Duration = Duration::from_secs(60);
 const HASH_HEADER: &str = "X-Chunk-SHA256";
 /// How long a connection may move nothing before it counts as dead. A slow uplink shared by
 /// several connections can keep one waiting for many seconds.
@@ -34,18 +38,18 @@ const ANSWER: Duration = Duration::from_secs(60);
 const FIRST_BYTE: Duration = Duration::from_secs(35);
 const SENDER_RECHECK: Duration = Duration::from_millis(500);
 const MAX_DAMAGED_RETRIES: u32 = 3;
-const TICK: Duration = Duration::from_millis(250);
+pub(super) const TICK: Duration = Duration::from_millis(250);
 /// Without a byte for this long, the card says what is being waited for.
 const QUIET: Duration = Duration::from_secs(3);
 /// Speed is an average over this long.
 const SPEED_WINDOW: Duration = Duration::from_secs(3);
 /// How often the number of connections is reconsidered, and a download's progress saved.
-const SAMPLE: Duration = Duration::from_secs(2);
+pub(super) const SAMPLE: Duration = Duration::from_secs(2);
 
 /// How far one chunk has come, shared between its request and the loop that reports it.
 #[derive(Default)]
-struct Lane {
-    moved: AtomicU64,
+pub(super) struct Lane {
+    pub(super) moved: AtomicU64,
     /// Set for a download once its bytes start to arrive.
     answered: AtomicBool,
 }
@@ -85,7 +89,7 @@ async fn hash_range(
     Ok(hex(&hash.finalize()))
 }
 
-async fn source_hash(
+pub(super) async fn source_hash(
     file: &mut File,
     record: &Record,
     index: usize,
@@ -141,7 +145,7 @@ async fn check_remote(
     Ok(hashes)
 }
 
-async fn put_chunk(
+pub(super) async fn put_chunk(
     record: &Record,
     index: usize,
     api: &net::Api,
@@ -207,16 +211,35 @@ async fn get_chunk(
     priority: &Priority,
     lane: &Lane,
 ) -> Attempt<String> {
-    let request = api.request(
-        Method::GET,
-        &format!("{}/chunks/{index}", net::Api::file_path(record)),
-    );
-    let mut response = tokio::time::timeout(FIRST_BYTE, net::send(request, stop, false))
-        .await
-        .map_err(|_| net::retry_network())??;
-    if response.status() == StatusCode::NO_CONTENT {
-        return Err(Failure::Retry(WaitingFor::Sender, SENDER_RECHECK));
-    }
+    let path = format!("{}/chunks/{index}", net::Api::file_path(record));
+    let mut response = loop {
+        let request = api.request(Method::GET, &path);
+        let response = tokio::time::timeout(FIRST_BYTE, net::send(request, stop, false))
+            .await
+            .map_err(|_| net::retry_network())??;
+        if response.status() != StatusCode::NO_CONTENT {
+            break response;
+        }
+        match response
+            .headers()
+            .get(HAND_OVER_HEADER)
+            .map(|value| value.as_bytes())
+        {
+            // The sender is bringing it over a slow connection.
+            Some(b"arriving") => lane.answered.store(true, Relaxed),
+            Some(b"limit") => return Err(Failure::Retry(WaitingFor::Limit, LIMIT_RECHECK)),
+            _ => return Err(Failure::Retry(WaitingFor::Sender, SENDER_RECHECK)),
+        }
+    };
+    // Only now, so that a sender who is away does not hold up other files during a call.
+    let _turn = if record.view.hand_over && priority.active() {
+        Some(tokio::select! {
+            _ = stop.cancelled() => return Err(Failure::Cancelled),
+            turn = priority.lane.acquire() => turn.map_err(|_| Failure::Cancelled)?,
+        })
+    } else {
+        None
+    };
     lane.answered.store(true, Relaxed);
     let expected = response
         .headers()
@@ -298,6 +321,55 @@ async fn check_part(record: &mut Record, stop: &CancellationToken) -> Attempt<()
             .await?;
     }
     Ok(())
+}
+
+/// Checks a file that was handed over against what its sender says it adds up to. What is on
+/// disk is read again. False when part of it has to be fetched again.
+async fn check_hand_over(
+    record: &mut Record,
+    api: &net::Api,
+    stop: &CancellationToken,
+    report: &mut impl FnMut(&Record, bool) -> Result<()>,
+) -> Attempt<bool> {
+    check_part(record, stop).await?;
+    let Some(digest) = record.digest() else {
+        return Ok(false);
+    };
+    #[derive(Deserialize)]
+    struct Said {
+        sha256: String,
+    }
+    let path = format!("{}/digest", net::Api::file_path(record));
+    let mut tries = 0;
+    loop {
+        let answer = async {
+            let request = api.request(Method::GET, &path);
+            let response = tokio::time::timeout(FIRST_BYTE, net::send(request, stop, false))
+                .await
+                .map_err(|_| net::retry_network())??;
+            if response.status() == StatusCode::NO_CONTENT {
+                return Err(Failure::Retry(WaitingFor::Sender, SENDER_RECHECK));
+            }
+            net::json::<Said>(response, stop).await
+        }
+        .await;
+        match answer {
+            Ok(said) if said.sha256.eq_ignore_ascii_case(&digest) => return Ok(true),
+            Ok(_) => {
+                record.hashes.fill(None);
+                return Err(damaged());
+            }
+            Err(Failure::Retry(reason, requested)) => {
+                waiting(record, reason, report)?;
+                tokio::select! {
+                    _ = stop.cancelled() => return Err(Failure::Cancelled),
+                    _ = wait(net::backoff(tries, requested)) => (),
+                }
+                tries = tries.saturating_add(1);
+            }
+            Err(err) => return Err(err),
+        }
+    }
 }
 
 fn completed_after_move(record: &Record) -> bool {
@@ -417,8 +489,13 @@ async fn transfer(
     let mut switching = false;
     // Starting, or starting again after a pause: until then the card keeps what it said.
     let mut starting = true;
+    // Who a chunk that is not here is waited for.
+    let mut asked = WaitingFor::Sender;
+    // A hand-over whose sender is away is asked about over one connection, not eight.
+    let mut away = record.view.hand_over;
     let mut meter = Meter::default();
     let mut saved = record.done();
+    let mut saved_at = Instant::now();
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -472,6 +549,11 @@ async fn transfer(
                 if !upload {
                     let file = disk::open_local(&record.local, true).await?;
                     file.sync_all().await?;
+                    drop(file);
+                    if record.view.hand_over && !check_hand_over(record, api, stop, report).await? {
+                        record.view.done_bytes = record.done();
+                        continue;
+                    }
                 }
                 return Ok(finalize(record, report)?);
             }
@@ -490,7 +572,7 @@ async fn transfer(
         }
 
         let open = hold.is_none() && fatal.is_none() && !switching && !stop.is_cancelled();
-        while open && flying.len() < parallel.lanes(in_call) {
+        while open && flying.len() < if away { 1 } else { parallel.lanes(in_call) } {
             let Some(index) = pending.pop_front() else {
                 break;
             };
@@ -501,7 +583,7 @@ async fn transfer(
             let priority = Arc::clone(priority);
             flying.push(async move {
                 let result = async {
-                    let _turn = if in_call {
+                    let _turn = if in_call && !spec.view.hand_over {
                         Some(tokio::select! {
                             _ = batch.cancelled() => return Err(Failure::Cancelled),
                             turn = priority.lane.acquire() => turn.map_err(|_| Failure::Cancelled)?,
@@ -513,7 +595,7 @@ async fn transfer(
                         put_chunk(&spec, index, api, &batch, Arc::clone(&priority), lane).await
                     } else {
                         let result = get_chunk(&spec, index, api, &batch, &priority, &lane).await;
-                        if let Err(Failure::Retry(WaitingFor::Sender, delay)) = &result {
+                        if let Err(Failure::Retry(WaitingFor::Sender | WaitingFor::Limit, delay)) = &result {
                             tokio::select! {
                                 _ = batch.cancelled() => (),
                                 _ = wait(*delay) => (),
@@ -540,7 +622,7 @@ async fn transfer(
                 record.view.done_bytes = (record.done() + moving).min(record.view.size);
                 if meter.quiet(record.view.done_bytes) {
                     let asking = !upload && retries == 0 && lanes.values().all(|lane| !lane.answered.load(Relaxed));
-                    waiting(record, if asking { WaitingFor::Sender } else { WaitingFor::Network }, report)?;
+                    waiting(record, if asking { asked } else { WaitingFor::Network }, report)?;
                 } else {
                     if record.view.state != Status::Running {
                         record.view.status(Status::Running);
@@ -555,7 +637,8 @@ async fn transfer(
                         parallel.sample(rate);
                     }
                     let done = record.done();
-                    if !upload && done != saved {
+                    if !upload && done != saved && worth_saving(record, saved_at) {
+                        saved_at = Instant::now();
                         saved = done;
                         report(record, true)?;
                     }
@@ -567,18 +650,22 @@ async fn transfer(
                     Ok(hash) => {
                         record.hashes[index] = Some(hash);
                         retries = 0;
+                        away = false;
+                        asked = WaitingFor::Sender;
                     }
                     Err(Failure::Cancelled) => pending.push_front(index),
-                    Err(Failure::Retry(WaitingFor::Sender, _)) => {
+                    Err(Failure::Retry(reason @ (WaitingFor::Sender | WaitingFor::Limit), _)) => {
                         pending.push_front(index);
                         retries = 0;
+                        away = record.view.hand_over;
+                        asked = reason;
                         // The server says so itself: no need to wait for the quiet to show.
                         if lanes.values().all(|lane| !lane.answered.load(Relaxed)) {
                             meter.moved_at = None;
-                            waiting(record, WaitingFor::Sender, report)?;
+                            waiting(record, reason, report)?;
                         }
                     }
-                    Err(Failure::Retry(WaitingFor::Network, requested)) => {
+                    Err(Failure::Retry(_, requested)) => {
                         pending.push_front(index);
                         let until = Instant::now() + net::backoff(retries, requested);
                         hold = Some(hold.map_or(until, |old| old.max(until)));
@@ -600,7 +687,13 @@ async fn transfer(
     }
 }
 
-fn waiting(
+/// The records are one file, written whole. A very large file has many chunks to note, so
+/// it is noted less often.
+pub(super) fn worth_saving(record: &Record, last: Instant) -> bool {
+    last.elapsed() >= Duration::from_millis(record.hashes.len() as u64 / 5)
+}
+
+pub(super) fn waiting(
     record: &mut Record,
     reason: WaitingFor,
     report: &mut impl FnMut(&Record, bool) -> Result<()>,
@@ -615,7 +708,7 @@ fn waiting(
 
 /// Watches how fast bytes move, whichever connection carries them.
 #[derive(Default)]
-struct Meter {
+pub(super) struct Meter {
     points: VecDeque<(Instant, u64)>,
     total: u64,
     last: u64,
@@ -624,7 +717,7 @@ struct Meter {
 }
 
 impl Meter {
-    fn start(&mut self, done: u64) {
+    pub(super) fn start(&mut self, done: u64) {
         let now = Instant::now();
         self.points.clear();
         self.last = done;
@@ -633,7 +726,7 @@ impl Meter {
     }
 
     /// Takes the bytes done so far. True when none have come for a while.
-    fn quiet(&mut self, done: u64) -> bool {
+    pub(super) fn quiet(&mut self, done: u64) -> bool {
         let now = Instant::now();
         // A failed chunk takes its bytes back, which is not movement.
         if done > self.last {
@@ -652,7 +745,7 @@ impl Meter {
         self.moved_at.is_none_or(|at| now - at > QUIET)
     }
 
-    fn speed(&self) -> u64 {
+    pub(super) fn speed(&self) -> u64 {
         match (self.points.front(), self.points.back()) {
             (Some((from, before)), Some((to, after))) if to > from => {
                 ((after - before) as f64 / (*to - *from).as_secs_f64()) as u64
@@ -662,7 +755,7 @@ impl Meter {
     }
 
     /// The speed since the last sample, once that is long enough ago to mean something.
-    fn sample(&mut self) -> Option<u64> {
+    pub(super) fn sample(&mut self) -> Option<u64> {
         let (at, before) = self.sampled?;
         let elapsed = at.elapsed();
         if elapsed < SAMPLE {

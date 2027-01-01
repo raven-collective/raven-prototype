@@ -620,3 +620,202 @@ fn a_waiting_file_is_found_again_after_a_restart_but_only_if_it_was_chosen() {
     assert_eq!(grants.source(&picked).unwrap_err().code, "changed");
     assert!(grants.source(&pasted).unwrap().1);
 }
+
+/// Two devices and a server that holds nothing but what is asked for. Both are restarted
+/// half way, and what arrives is compared with what was offered.
+#[tokio::test]
+async fn a_file_is_handed_over_across_restarts_of_both_devices() {
+    #[derive(Default)]
+    struct Relay {
+        wanted: Vec<usize>,
+        held: BTreeMap<usize, (Vec<u8>, String)>,
+        digest_wanted: bool,
+        digest: Option<String>,
+        brought: BTreeMap<usize, u32>,
+        taken: usize,
+        pause: bool,
+        received: bool,
+    }
+    let relay = Arc::new(Mutex::new(Relay::default()));
+    let server = Server::new({
+        let relay = Arc::clone(&relay);
+        move |request| {
+            let user = request.headers["x-session-id"].clone();
+            let mut relay = relay.lock().unwrap();
+            let json = |value: serde_json::Value| Some(Answer::new(200, value.to_string()));
+            let place = request.path.rsplit('/').next().unwrap().to_owned();
+            match (request.method.as_str(), place.as_str()) {
+                (_, "me") => json(serde_json::json!({ "user": { "id": user } })),
+                ("POST", "wait") => {
+                    assert_eq!(user, "ann");
+                    if relay.received {
+                        return json(serde_json::json!({ "wanted": [], "ended": [{ "id": "attachment", "state": "received" }], "limited": false }));
+                    }
+                    let asked: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+                    assert_eq!(asked["files"][0]["id"], "attachment");
+                    let chunks = std::mem::take(&mut relay.wanted);
+                    let digest = std::mem::take(&mut relay.digest_wanted);
+                    let wanted = if chunks.is_empty() && !digest {
+                        serde_json::json!([])
+                    } else {
+                        serde_json::json!([{ "id": "attachment", "chunks": chunks, "digest": digest }])
+                    };
+                    let mut answer = json(serde_json::json!({ "wanted": wanted, "ended": [], "limited": false }));
+                    answer.as_mut().unwrap().delay = Duration::from_millis(20);
+                    answer
+                }
+                ("POST", "received") => {
+                    assert_eq!(user, "bob");
+                    relay.received = true;
+                    Some(Answer::new(204, ""))
+                }
+                ("POST", "digest") => {
+                    let said: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+                    relay.digest = Some(said["sha256"].as_str().unwrap().into());
+                    Some(Answer::new(204, ""))
+                }
+                ("GET", "digest") => match &relay.digest {
+                    Some(digest) => json(serde_json::json!({ "sha256": digest })),
+                    None => {
+                        relay.digest_wanted = true;
+                        Some(Answer::new(204, ""))
+                    }
+                },
+                ("PUT", index) => {
+                    assert_eq!(user, "ann");
+                    let index = index.parse().unwrap();
+                    *relay.brought.entry(index).or_default() += 1;
+                    let hash = request.headers["x-chunk-sha256"].clone();
+                    relay.held.insert(index, (request.body, hash));
+                    Some(Answer::new(204, ""))
+                }
+                ("GET", index) => {
+                    assert_eq!(user, "bob");
+                    let index = index.parse().unwrap();
+                    if relay.pause {
+                        return Some(Answer::new(204, ""));
+                    }
+                    if let Some((body, hash)) = relay.held.remove(&index) {
+                        relay.taken += 1;
+                        relay.pause = relay.taken == 3;
+                        return Some(Answer::new(200, body).header("X-Chunk-SHA256", hash));
+                    }
+                    if !relay.wanted.contains(&index) {
+                        relay.wanted.push(index);
+                    }
+                    Some(Answer::new(204, "").header("X-Hand-Over", "arriving"))
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    })
+    .await;
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("film.bin");
+    let body: Vec<u8> = (0..CHUNK as usize * 9 + 5).map(|n| (n * 31 % 251) as u8).collect();
+    fs::write(&source, &body).unwrap();
+    let inbox = folder.path().join("inbox");
+    fs::create_dir(&inbox).unwrap();
+    let (ann, bob) = (server.account("ann"), server.account("bob"));
+    let start = |name: &str| Transfers::new(folder.path().join(name), None);
+
+    let (from, to) = (start("a"), start("b"));
+    from.connect(server.api("ann", "ann")).await.unwrap();
+    to.connect(server.api("bob", "bob")).await.unwrap();
+    let mut offer = upload(&source);
+    offer.view.hand_over = true;
+    // As the app makes one: its chunks are not counted yet.
+    offer.hashes = Vec::new();
+    from.add(&ann, offer).unwrap();
+    until(&from, &ann, "an offer nobody has taken", |view| {
+        view.waiting_for == Some(WaitingFor::Receiver)
+    })
+    .await;
+    assert!(relay.lock().unwrap().brought.is_empty());
+
+    let mut take = download(&inbox, body.len() as u64);
+    take.view.hand_over = true;
+    to.add(&bob, take).unwrap();
+    until(&to, &bob, "three chunks and then a wait", |view| {
+        view.done_bytes == 3 * CHUNK && view.waiting_for == Some(WaitingFor::Sender)
+    })
+    .await;
+    from.disconnect(ann.clone(), false).await.unwrap();
+    to.disconnect(bob.clone(), false).await.unwrap();
+    {
+        let mut relay = relay.lock().unwrap();
+        (relay.pause, relay.wanted, relay.held) = (false, Vec::new(), BTreeMap::new());
+    }
+
+    let (from, to) = (start("a"), start("b"));
+    to.connect(server.api("bob", "bob")).await.unwrap();
+    from.connect(server.api("ann", "ann")).await.unwrap();
+    until(&to, &bob, "the whole file", |view| view.state == Status::Complete).await;
+    until(&from, &ann, "word that it was received", |view| view.state == Status::Complete).await;
+    let path = to.list(&bob)[0].path.clone().unwrap();
+    assert!(fs::read(path).unwrap() == body, "not the file that was offered");
+    let relay = relay.lock().unwrap();
+    assert!(relay.taken <= 11, "{} chunks were fetched for 10", relay.taken);
+}
+
+#[tokio::test]
+async fn a_changed_file_is_not_handed_over() {
+    let stopped = Arc::new(Mutex::new(false));
+    let server = Server::new({
+        let stopped = Arc::clone(&stopped);
+        move |request| match request.path.rsplit('/').next().unwrap() {
+            "me" => Some(Answer::new(200, r#"{"user":{"id":"ann"}}"#)),
+            "wait" => Some(Answer::new(
+                200,
+                r#"{"wanted":[{"id":"attachment","chunks":[0],"digest":false}],"ended":[],"limited":false}"#,
+            )),
+            "stop" => {
+                *stopped.lock().unwrap() = true;
+                Some(Answer::new(204, ""))
+            }
+            other => panic!("{other}"),
+        }
+    })
+    .await;
+    let folder = tempfile::tempdir().unwrap();
+    let source = folder.path().join("a.txt");
+    fs::write(&source, b"before").unwrap();
+    let mut offer = upload(&source);
+    offer.view.hand_over = true;
+    // As the app makes one: its chunks are not counted yet.
+    offer.hashes = Vec::new();
+    fs::write(&source, b"something else").unwrap();
+    let engine = Transfers::new(folder.path().join("app"), None);
+    let ann = server.account("ann");
+    engine.connect(server.api("ann", "ann")).await.unwrap();
+    engine.add(&ann, offer).unwrap();
+    until(&engine, &ann, "a refusal", |view| {
+        view.error.as_ref().is_some_and(|error| error.code == "changed")
+    })
+    .await;
+    timeout(Duration::from_secs(5), async {
+        while !*stopped.lock().unwrap() {
+            sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the other person still waits for it");
+}
+
+#[tokio::test]
+async fn a_damaged_hand_over_is_not_kept() {
+    let server = Server::new(|request| {
+        if request.path.ends_with("/digest") {
+            return Some(Answer::new(200, format!(r#"{{"sha256":"{}"}}"#, "0".repeat(64))));
+        }
+        Some(Answer::new(200, b"data!".to_vec()).header("X-Chunk-SHA256", hash(b"data!")))
+    })
+    .await;
+    let folder = tempfile::tempdir().unwrap();
+    let mut record = download(folder.path(), 5);
+    record.view.hand_over = true;
+    let last = run(record, server.api("bob", "session")).await.pop().unwrap();
+    assert_eq!(last.view.state, Status::Failed);
+    assert!(last.hashes.iter().all(Option::is_none));
+    assert!(!folder.path().join("received.txt").exists());
+}

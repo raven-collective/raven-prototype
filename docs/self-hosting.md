@@ -133,6 +133,30 @@ for everyone under Settings in the admin dashboard, or for one account on its pa
 - An unfinished file is given up 3 days after its last part arrived.
 - Files live under `chat-files/` in the media volume and need the separate backup described above.
 
+### Files that are handed over
+
+In a direct message, people can hand a file over instead of storing it. It passes through
+your server while both are online and is never written to disk. It takes no space and has no
+size limit, but it uses traffic: each byte comes in once and goes out once. This is on by
+default, and people choose it file by file.
+
+| Variable | Default | |
+|---|---|---|
+| `RAVEN_HAND_OVER` | on | `off` turns it off. The option disappears, and open offers stop working until it is on again. |
+| `RAVEN_HAND_OVER_DAILY_GB` | 20 | what one person may hand over in a day (UTC), in GB. It is counted in memory, so a restart starts it again. At the limit a file waits for the next day. `0` is no limit. |
+| `RAVEN_HAND_OVER_MBPS` | 0 | the most all of them together may send out, in Mbit/s. `0` is no limit. Set it where the same line also carries calls. |
+
+- These are separate from port sharing's limits and from the 5 GB of stored files.
+- It uses the API's own address over HTTPS: no other port, no UDP, no WebSocket.
+- It holds at most 64 MB in memory for everyone together, and 8 MB for one file.
+- With nginx, the location for `…/file/chunks/…` in the example configuration also covers
+  these files. Keep `proxy_request_buffering off` and `proxy_max_temp_file_size 0` there:
+  without them nginx may write parts of a file to its temporary folder.
+- The sender's app waits up to 25 seconds for an answer from `/v1/chat/hand-overs/wait`. Proxy
+  read timeouts must be longer than that.
+- Until end-to-end encryption exists, you, and a CDN in front of your server, can read the
+  bytes that pass through. The app tells people so.
+
 ## Port sharing (Workshop)
 
 Port sharing lets people in a call or room share a local TCP or UDP port with each other, relayed through your server. It is off until you turn it on, and the server never dials anything itself: it only joins two Raven clients.

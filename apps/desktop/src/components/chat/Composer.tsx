@@ -96,7 +96,7 @@ export function Composer({ conversationId, active = true, brief = false, name, r
   // Asked for only once there is a file to send, and again for the next one.
   const usage = useFileUsage(waitingFiles.length > 0);
   const problems = limits && waitingFiles.length > 0
-    ? fileProblems(waitingFiles.flatMap((item) => (item.prepared ? [{ id: item.id, size: item.prepared.size }] : [])), limits, usage)
+    ? fileProblems(waitingFiles.flatMap((item) => (item.prepared ? [{ id: item.id, size: item.prepared.size, handOver: item.handOver }] : [])), limits, usage)
     : NO_PROBLEMS;
   const beforeEdit = useRef("");
 
@@ -396,6 +396,8 @@ export function Composer({ conversationId, active = true, brief = false, name, r
                 onRename={(id, typed) => chatTray.rename(conversationId, id, typed)}
                 onOpenSettings={onOpenFileSettings}
                 onRemove={(id) => chatTray.remove(conversationId, id)}
+                onHandOver={(id, handOver) => chatTray.setHandOver(conversationId, id, handOver)}
+                name={name}
                 onFullQualityChange={(fullQuality) => chatTray.setFullQuality(conversationId, fullQuality)}
               />
             </div>

@@ -1,4 +1,5 @@
 import type { CallHost, CaptureKind } from "@/lib/callHost";
+import { setInCall } from "@/lib/inCall";
 import { logUiError } from "@/lib/diagnostics";
 import {
   capturePermissionGranted,
@@ -20,6 +21,7 @@ export function createMobileNativeCallHost(): CallHost {
   const accept = (next: MobileNativeMediaState) => {
     if (!isNewerState(current, next)) return false;
     current = next;
+    setInCall(next.callActive);
     return true;
   };
 

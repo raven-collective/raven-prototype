@@ -128,7 +128,7 @@ func chatFilePrefix() string {
 // ---- Declaring ---------------------------------------------------------------
 
 func validateChatFile(in chatAttachmentInput) error {
-	if in.Source != "stored" || !validClientMessageID(in.ClientUploadID) || len(in.Variants) != 0 ||
+	if (in.Source != "stored" && in.Source != chatSourceHandOver) || !validClientMessageID(in.ClientUploadID) || len(in.Variants) != 0 ||
 		in.Width != nil || in.Height != nil || in.Placeholder != "" {
 		return errChatFileInvalid
 	}
@@ -140,6 +140,9 @@ func validateChatFile(in chatAttachmentInput) error {
 	}
 	if in.Size <= 0 {
 		return errChatFileEmpty
+	}
+	if in.Source == chatSourceHandOver {
+		return validateHandOverSize(in.Size)
 	}
 	if limit := chatFileMaxBytes(); in.Size > limit {
 		return fiber.NewError(fiber.StatusRequestEntityTooLarge, "Files on this server can be up to "+byteText(limit)+".")
@@ -325,6 +328,12 @@ func (s *Server) storedChunkHash(file chatFile, index int) (string, error) {
 // putChatFileChunk stores one chunk. The same chunk again is a no-op, so a client that
 // did not hear the answer just repeats it.
 func (s *Server) putChatFileChunk(c *fiber.Ctx) error {
+	if handOver, err := s.isHandOver(c); err != nil || handOver {
+		if err != nil {
+			return err
+		}
+		return s.putHandOverChunk(c)
+	}
 	store := s.chatFileStore()
 	if store == nil {
 		return errChatMessageGone
@@ -517,6 +526,11 @@ func (s *Server) changeChatFile(key string, change func(tx *database.Tx) (bool, 
 		return false, err
 	}
 	defer s.chatFileArrivals.changed(key)
+	return s.changeChatAttachment(attachmentID, conversationID, change)
+}
+
+// changeChatAttachment is changeChatFile for an attachment whose place is known.
+func (s *Server) changeChatAttachment(attachmentID, conversationID string, change func(tx *database.Tx) (bool, error)) (bool, error) {
 	unlock := s.chatLocks.lock(conversationID)
 	defer unlock()
 	tx, err := s.db.Begin()
@@ -573,6 +587,12 @@ func (s *Server) changeChatFile(key string, change func(tx *database.Tx) (bool, 
 }
 
 func (s *Server) stopChatFileUpload(c *fiber.Ctx) error {
+	if handOver, err := s.isHandOver(c); err != nil || handOver {
+		if err != nil {
+			return err
+		}
+		return s.stopHandOver(c)
+	}
 	file, err := s.ownChatFile(c)
 	if err != nil {
 		return err
@@ -664,6 +684,12 @@ func (s *Server) sendChatFileRange(c *fiber.Ctx, file chatFile, offset, length i
 // getChatFileChunk sends one chunk. One that has not arrived yet is waited for; after
 // chatFileWait the answer is 204, and the client asks again.
 func (s *Server) getChatFileChunk(c *fiber.Ctx) error {
+	if handOver, err := s.isHandOver(c); err != nil || handOver {
+		if err != nil {
+			return err
+		}
+		return s.getHandOverChunk(c)
+	}
 	if s.chatFileStore() == nil {
 		return errChatMessageGone
 	}
@@ -774,15 +800,17 @@ func parseByteRange(header string, size int64) (offset, length int64, partial, o
 // chatFileCopyableTx refuses to copy a file that is not all here. Copies share the stored
 // file, and an unfinished one can still go away. Other attachments pass.
 func chatFileCopyableTx(tx *database.Tx, attachmentID string) error {
-	var kind, state string
+	var kind, source, state string
 	err := tx.QueryRow(
-		`SELECT a.kind, COALESCE(f.state, '') FROM chat_attachments a
+		`SELECT a.kind, a.source, COALESCE(f.state, '') FROM chat_attachments a
 		 LEFT JOIN chat_attachment_variants v ON v.attachment_id = a.id AND v.variant = ?
 		 LEFT JOIN chat_files f ON f.object_key = v.object_key WHERE a.id = ?`, chatFileVariant, attachmentID,
-	).Scan(&kind, &state)
+	).Scan(&kind, &source, &state)
 	switch {
 	case err != nil:
 		return err
+	case source == chatSourceHandOver:
+		return errHandOverCopy
 	case kind != chatKindFile || state == chatFileComplete:
 		return nil
 	case state == chatFileUploading:

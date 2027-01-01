@@ -201,6 +201,18 @@ The server's display name is `{ "name", "defaultName" }`. `POST` takes `{ "name"
 A capability is set per account with
 `{ "capabilities": [{ "capability": "spaces.create", "mode": "inherit" | "allow" | "deny", "limit": 3 }] }`.
 
+## Web push
+
+For the web app while it is closed. `GET /v1/server/properties` has `push.publicKey` (the server's
+VAPID key) when `RAVEN_WEB_PUSH_CONTACT` is set; otherwise there is no key and subscribing answers 404.
+
+- `PUT /v1/push/subscription`: the browser's `endpoint`, `p256dh` and `auth`, and what this device
+  wants: `knocks`, `messages`, `messageText`, `events`. One per session, replaced by the next. The
+  endpoint must belong to a known push service.
+- `DELETE /v1/push/subscription`: stops it. Signing out does too.
+- `POST /v1/push/front` with `{"front": true}`: Raven is on screen on this device, so nothing is sent
+  to it. Repeated every 45 seconds, forgotten after 70, and kept in memory only.
+
 ## Passwords
 
 ```http

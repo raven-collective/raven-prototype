@@ -67,6 +67,9 @@ func (s *Server) runMaintenance(now time.Time) {
 		log.Printf("maintenance: sweep room access: %v", err)
 	}
 	s.loginThrottle.sweep()
+	if s.push != nil {
+		s.push.sweep(now)
+	}
 	if err := s.purgeSessions(now); err != nil {
 		log.Printf("maintenance: purge sign-ins: %v", err)
 	}

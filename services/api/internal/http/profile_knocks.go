@@ -218,5 +218,6 @@ func (s *Server) createProfileKnock(c *fiber.Ctx, fromUserID, toUserID, message 
 		return err
 	}
 	s.publishKnockUpdate(knock, "created", false)
+	s.pushKnock(knock)
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"knock": knock, "profileKnock": profileKnockState(knock, now)})
 }

@@ -187,10 +187,10 @@ proxy.
 
 1. Add a DNS name for it, for example `turn.example.org`, pointing at the machine. Not through
    a CDN: CDNs do not carry this.
-2. Get a certificate for that name from an authority Raven's call library knows. **Let's Encrypt
-   does not work here**, although it does everywhere else in this guide: the library has its own
-   short list of authorities, Let's Encrypt is not on it, and at least on Linux the connection
-   then fails without a message. Google Trust Services and ZeroSSL are on it and are free with certbot
+2. Get a certificate for that name. With **Let's Encrypt the relay works for the web app, but not
+   for the desktop and Android apps**: their call library has its own short list of authorities,
+   Let's Encrypt is not on it, and at least on Linux the connection then fails without a
+   message. Google Trust Services and ZeroSSL are on it and are free with certbot
    (`--server`, `--eab-kid` and `--eab-hmac-key`; both explain how to get the keys).
 3. nginx must share port 443 between your sites and the relay. Move your sites' `listen 443 ssl`
    to `listen 127.0.0.1:8443 ssl proxy_protocol`, and put this in `nginx.conf` beside the `http` block, not
@@ -224,6 +224,29 @@ proxy.
 Raven tries UDP first, then `7881/tcp`, and uses the relay only when neither works. Relayed audio
 and video are encrypted between each person and your server, as always. The relay needs
 `LIVEKIT_NODE_IP` to be a public address: LiveKit refuses to relay to private ones.
+
+## Notifications for the web app
+
+The desktop and Android apps notify people over their own connection to your server. A browser
+stops when it is closed, so the web app needs the push service of the browser's maker: Apple for
+Safari and every iPhone, Google for Chrome, Mozilla for Firefox, Microsoft for Edge. This is off
+until you set a contact address, and then off for each person until they turn it on for a device
+in Settings › Notifications.
+
+```bash
+RAVEN_WEB_PUSH_CONTACT=mailto:admin@example.org   # in .env; an https: address works too
+docker compose up -d api
+```
+
+What leaves your server, for someone who turned it on: one request to that company for each knock,
+message or event they asked to hear about. It carries the text encrypted for that device (RFC 8291,
+always the same size), your contact address, and a signature made with a key the server creates and
+keeps in its database. The company can see that your server sent that device something and when. It
+cannot read it or tell who it is from. The API only contacts the known push services, and needs
+outgoing HTTPS to them. Nothing is sent while the person has Raven in front of them, for a muted
+conversation or while they are on Do not disturb.
+
+If the web app is served from another address than the API, add it to `RAVEN_CORS_ALLOWED_ORIGINS`.
 
 ## Troubleshooting
 

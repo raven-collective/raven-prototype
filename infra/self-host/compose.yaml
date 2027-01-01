@@ -141,6 +141,9 @@ services:
       RAVEN_FILES_CHUNK_KB: ${RAVEN_FILES_CHUNK_KB:-4096}
       # "on" lets the server read the pages people link to in chat, for link previews.
       RAVEN_LINK_PREVIEWS: ${RAVEN_LINK_PREVIEWS:-off}
+      # A mailto: or https: address for the makers of browsers turns on notifications for the web
+      # app while it is closed (docs/self-hosting.md, Notifications for the web app). Off when empty.
+      RAVEN_WEB_PUSH_CONTACT: "${RAVEN_WEB_PUSH_CONTACT:-}"
       # Your reverse proxy reaches the API from the host's Docker bridge, which is in
       # these ranges. Only from there is X-Forwarded-For believed.
       RAVEN_TRUSTED_PROXIES: ${RAVEN_TRUSTED_PROXIES:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}

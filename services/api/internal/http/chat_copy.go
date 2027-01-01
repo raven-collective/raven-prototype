@@ -1007,6 +1007,7 @@ func (s *Server) forwardChatMessages(c *fiber.Ctx) error {
 		messages = append(messages, message)
 		message.sourceViews = views
 		s.publishChatMessage("message.created", message, message.Seq, nil, result.Recipients, committedAt)
+		s.pushChatMessage(message, result.Recipients)
 	}
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"conversationId": input.To, "messages": messages})
 }

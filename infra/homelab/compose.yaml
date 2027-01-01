@@ -140,6 +140,9 @@ services:
       RAVEN_CHAT_MEDIA_PREFIX: ${RAVEN_CHAT_MEDIA_PREFIX:-chat-attachments}
       # "on" lets the server read the pages people link to in chat, for link previews.
       RAVEN_LINK_PREVIEWS: ${RAVEN_LINK_PREVIEWS:-off}
+      # A mailto: or https: address for the makers of browsers turns on notifications for the web
+      # app while it is closed (docs/self-hosting.md, Notifications for the web app). Off when empty.
+      RAVEN_WEB_PUSH_CONTACT: "${RAVEN_WEB_PUSH_CONTACT:-}"
       # The edge proxy reaches the API over Docker's networks. Only from those addresses
       # is X-Forwarded-For believed, so sign-in throttling and the address shown beside a
       # session are the person's and cannot be made up by them.

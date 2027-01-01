@@ -38,6 +38,7 @@ docker compose run --rm api user create --username alice --password '...' --role
 | `RAVEN_SERVER_NAME`, `RAVEN_SERVER_DESCRIPTION` | Shown on the sign-in screen and at the top of the sidebar. A name set in the admin dashboard takes precedence over `RAVEN_SERVER_NAME`. |
 | `RAVEN_TRUSTED_PROXIES` | Proxy addresses (CIDR list) whose `X-Forwarded-For` is believed |
 | `RAVEN_LINK_PREVIEWS` | `on` lets the server read the pages people link to in chat, for link previews (public addresses only). Off by default |
+| `RAVEN_WEB_PUSH_CONTACT` | A `mailto:` or `https:` address. Turns on notifications for the web app while it is closed, through the browser makers' push services. Off when unset |
 | `RAVEN_API_ADDR` | Listen address, default `0.0.0.0:6977` in compose |
 
 ## Command line

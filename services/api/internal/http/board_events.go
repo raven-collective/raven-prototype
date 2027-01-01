@@ -968,6 +968,7 @@ func (s *Server) publishEventNotice(updateType string, event TreeEvent, userIDs 
 		Room: event.RoomName, Host: event.HostName, StartsAt: event.Occurrence.StartsAt,
 	}
 	s.events.publishTo(LiveUpdate{Type: updateType, TreeID: event.treeID, Event: notice, At: database.Now()}, userIDs)
+	s.pushEventNotice(updateType, *notice, userIDs)
 }
 
 func eventMessageKey(eventID string) string {

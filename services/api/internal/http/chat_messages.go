@@ -401,6 +401,7 @@ func (s *Server) sendChatMessage(c *fiber.Ctx) error {
 	event := sent.message
 	event.ReplyTo = nil
 	s.publishChatMessage("message.created", event, sent.message.Seq, sent.reply, sent.recipients, sent.committedAt)
+	s.pushChatMessage(sent.message, sent.recipients)
 	if sent.message.Poll == nil {
 		s.queueChatLinkPreview(user.ID, conversationID, sent.message.ID, linkpreview.FirstLink(sent.message.Body))
 	}

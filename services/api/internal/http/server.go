@@ -72,6 +72,8 @@ type Server struct {
 	setParticipantName func(room, identity, name string)
 	voiceLimitsSeen    *voiceLimitTracker
 	callVotes          *callVotes
+	// push sends notifications to devices where Raven is closed. Nil when it is off.
+	push *pushService
 	// outsideLocks keeps who is in a nest's call and what outsiders are shown of it in
 	// step, one nest at a time.
 	outsideLocks   *keyedMutex
@@ -305,6 +307,7 @@ func New(db *database.DB) *Server {
 	s.loginThrottle = newLoginThrottle()
 	s.libraryConversion = detectLibraryConversion()
 	s.startChatLinkPreviews()
+	s.startPush()
 	s.routes()
 	return s
 }
@@ -515,8 +518,8 @@ func (s *Server) routes() {
 		AllowOriginsFunc: func(origin string) bool {
 			return allowedCORSOrigin(origin)
 		},
-		AllowHeaders:  "Origin, Content-Type, Accept, X-Session-ID, X-Raven-OS, X-Raven-Device, X-Raven-Client-Version, X-Raven-Capabilities, X-Request-ID, X-Idempotency-Key",
-		ExposeHeaders: "X-Session-ID, X-Request-ID, Retry-After",
+		AllowHeaders:  "Origin, Content-Type, Accept, X-Session-ID, X-Raven-OS, X-Raven-Device, X-Raven-Client-Version, X-Raven-Capabilities, X-Request-ID, X-Idempotency-Key, X-Chunk-SHA256",
+		ExposeHeaders: "X-Session-ID, X-Request-ID, Retry-After, X-Chunk-SHA256",
 		// PUT carries the bytes of a chat attachment's variant.
 		AllowMethods: "GET,POST,PUT,PATCH,DELETE,OPTIONS",
 		// Without an age a webview asks again before almost every request, which doubles
@@ -559,6 +562,7 @@ func (s *Server) routes() {
 	s.registerAccountFileRoutes(service)
 	s.registerLibraryRoutes(service)
 	s.registerWorkshopRoutes(service)
+	s.registerPushRoutes(service)
 	service.Get("/invites", s.listInvites)
 	service.Post("/invites", s.createInvite)
 	service.Delete("/invites/:id", s.revokeInvite)
@@ -667,6 +671,9 @@ func (s *Server) getServerProperties(c *fiber.Ctx) error {
 	}
 	if library := s.libraryCapabilities(); library != nil {
 		properties["library"] = library
+	}
+	if push := s.pushCapabilities(); push != nil {
+		properties["push"] = push
 	}
 	return c.JSON(ServerProperties{
 		Name:         fallbackString(storedName, fallbackString(s.serverName, "Raven")),

@@ -237,6 +237,11 @@ they show only while Raven is in the background, at most once per conversation p
 (up to 120 characters), or the attachment description. **Show message text**, on by
 default, can hide the text. These device settings are separate from the synced mute choice.
 
+The web app can also be told while it is closed, through the browser's push service
+(`internal/http/push.go`; `docs/self-hosting.md` says what leaves the server). The server then
+applies the same rules itself: nothing for a muted conversation, Do not disturb, or someone
+whose Raven is open in front of them.
+
 ### Per-person state
 
 What is private to one person is state, not a log entry: `read_seq` (only moves forward,

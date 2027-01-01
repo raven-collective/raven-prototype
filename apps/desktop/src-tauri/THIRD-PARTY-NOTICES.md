@@ -518,7 +518,7 @@ Used by: adler2 2.0.1
 
 ## Apache-2.0
 
-Used by: device-info 0.1.1, libwebrtc 0.5.2, livekit 0.15.0, livekit-common 0.2.4, livekit-data-stream 0.3.4, livekit-datatrack 0.5.0, livekit-net 0.2.1, livekit-protocol 0.13.0, livekit-region 0.1.2, livekit-rpc 0.4.4, livekit-signaling 0.4.3, nokhwa-bindings-linux 0.1.4, nokhwa-bindings-macos 0.2.4, nokhwa-bindings-windows 0.4.6, nokhwa-core 0.1.9, oboe 0.6.1, oboe-sys 0.6.1
+Used by: device-info 0.1.1, libwebrtc 0.5.2, livekit-common 0.2.4, livekit-data-stream 0.3.4, livekit-datatrack 0.5.0, livekit-net 0.2.1, livekit-protocol 0.13.0, livekit-region 0.1.2, livekit-rpc 0.4.4, livekit-signaling 0.4.3, nokhwa-bindings-linux 0.1.4, nokhwa-bindings-macos 0.2.4, nokhwa-bindings-windows 0.4.6, nokhwa-core 0.1.9, oboe 0.6.1, oboe-sys 0.6.1
 
     The licence text is not published with these packages.
 
@@ -726,7 +726,7 @@ Used by: gethostname 1.1.0, prost 0.11.9, prost 0.14.6, prost-derive 0.11.9, pro
     See the License for the specific language governing permissions and
     limitations under the License.
 
-Used by: cpal 0.15.3, nokhwa 0.10.11
+Used by: cpal 0.15.3, livekit 0.15.0, nokhwa 0.10.11
 
     Apache License
                                Version 2.0, January 2004
@@ -8444,29 +8444,6 @@ Used by: phf 0.14.0, phf_generator 0.14.0, phf_macros 0.14.0, phf_shared 0.14.0
     IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
     CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-Used by: @floating-ui/core 1.8.1, @floating-ui/dom 1.8.1, @floating-ui/react-dom 2.1.10, @floating-ui/utils 0.2.13
-
-    MIT License
-
-    Copyright (c) 2021-present Floating UI contributors
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy of
-    this software and associated documentation files (the "Software"), to deal in
-    the Software without restriction, including without limitation the rights to
-    use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-    the Software, and to permit persons to whom the Software is furnished to do so,
-    subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-    FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
 Used by: react-remove-scroll 2.7.2, react-style-singleton 2.2.3, use-callback-ref 1.3.3, use-sidecar 1.1.3
 
     MIT License
@@ -8490,6 +8467,29 @@ Used by: react-remove-scroll 2.7.2, react-style-singleton 2.2.3, use-callback-re
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+Used by: @floating-ui/core 1.8.1, @floating-ui/dom 1.8.1, @floating-ui/react-dom 2.1.10, @floating-ui/utils 0.2.13
+
+    MIT License
+
+    Copyright (c) 2021-present Floating UI contributors
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy of
+    this software and associated documentation files (the "Software"), to deal in
+    the Software without restriction, including without limitation the rights to
+    use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+    the Software, and to permit persons to whom the Software is furnished to do so,
+    subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+    FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+    COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+    IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+    CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Used by: @dnd-kit/accessibility 3.1.1, @dnd-kit/core 6.3.1, @dnd-kit/sortable 10.0.0, @dnd-kit/utilities 3.2.2
 

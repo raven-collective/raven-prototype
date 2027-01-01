@@ -305,7 +305,7 @@ not shown at `/` any more.
 
 GitHub Actions (`.github/workflows/android-builds.yml`) builds the Android app,
 `Raven_X.Y.Z_arm64.apk`, for arm64 phones on Android 8.0 (API 26) or later, on Ubuntu
-with JDK 17, SDK platform 36, build tools 35.0.0 and NDK 27.2.12479018. The server a fresh
+with JDK 17, SDK platform 36, build tools 35.0.0 and NDK 30.0.16248370. The server a fresh
 install signs in to is `https://mimir.rvn.bluehour.cloud` (the repository variable
 `RAVEN_API_URL` overrides it); release builds refuse `http:`.
 

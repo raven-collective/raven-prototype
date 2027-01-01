@@ -2,13 +2,13 @@
 // repository .env first, so this script owns Android orchestration without a second env loader.
 // `phone` is Raven's own command: a debug APK build installed on a phone over wireless debugging.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 
 const desktopDir = path.resolve(import.meta.dir, "..");
 const [command, ...args] = process.argv.slice(2);
 // The tested NDK; see the toolchain in docs/development.md (Android).
-const ndkVersion = "27.2.12479018";
+const ndkVersion = "30.0.16248370";
 const appId = "app.raven.mobile";
 // Gradle re-enters the configured Tauri wrapper through `android-studio-script`.
 const validCommands = ["init", "dev", "build", "phone", "android-studio-script"];
@@ -122,10 +122,16 @@ function stageIcons() {
   // override library ones, so the generated adaptive XML must not reach the app.
   const res = path.join(desktopDir, "src-tauri", "gen", "android", "app", "src", "main", "res");
   rmSync(path.join(res, "mipmap-anydpi-v26"), { recursive: true, force: true });
-  cpSync(path.join(output, "android"), res, {
-    recursive: true,
-    filter: (source) => path.basename(source) !== "mipmap-anydpi-v26",
-  });
+  // File by file: on Windows, Bun's recursive cpSync leaves files that already exist as they
+  // are, which kept Tauri's own logo from the project template.
+  const generatedRes = path.join(output, "android");
+  for (const folder of readdirSync(generatedRes)) {
+    if (folder === "mipmap-anydpi-v26") continue;
+    mkdirSync(path.join(res, folder), { recursive: true });
+    for (const file of readdirSync(path.join(generatedRes, folder))) {
+      copyFileSync(path.join(generatedRes, folder, file), path.join(res, folder, file));
+    }
+  }
 }
 
 if (tauriCommand === "dev" || tauriCommand === "build") stageIcons();

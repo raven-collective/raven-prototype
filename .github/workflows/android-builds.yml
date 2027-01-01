@@ -4,7 +4,7 @@
 #
 # It is built from the same frontend and Rust crate as the desktop app, through the local
 # plugin in apps/desktop/src-tauri/plugins/raven-mobile-native (docs/development.md, Android).
-# Toolchain: JDK 17, SDK platform 36, build tools 35.0.0, NDK 27.2.12479018.
+# Toolchain: JDK 17, SDK platform 36, build tools 35.0.0, NDK 30.0.16248370.
 #
 # Release tags (v*) are signed with Raven's Android release key when the repository has it
 # (ANDROID_RELEASE_KEYSTORE, base64 of the .jks, and ANDROID_RELEASE_KEYSTORE_PASSWORD; the
@@ -54,7 +54,7 @@ concurrency:
 env:
   # The server a fresh install signs in to, as in release.ps1. Release builds need https.
   RAVEN_MOBILE_NATIVE_API_URL: ${{ vars.RAVEN_API_URL || 'https://mimir.rvn.bluehour.cloud' }}
-  NDK_VERSION: "27.2.12479018"
+  NDK_VERSION: "30.0.16248370"
   BUILD_TOOLS: "35.0.0"
 
 jobs:

@@ -1,4 +1,7 @@
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 
 fn main() {
     tauri_plugin::Builder::new(&[])
@@ -40,6 +43,7 @@ fn stage_webrtc() {
     let cpp_runtime = webrtc_sys_build::android_ndk_toolchain()
         .expect("Android NDK toolchain is unavailable")
         .join("sysroot/usr/lib/aarch64-linux-android/libc++_shared.so");
+    check_cpp_runtime(&companion, &cpp_runtime);
     let libs_out = libs_out.join("arm64-v8a");
     fs::create_dir_all(jar_out.parent().expect("jar destination has a parent"))
         .expect("could not create the Android jar staging directory");
@@ -55,4 +59,21 @@ fn stage_webrtc() {
     for input in [&jar, &companion, &cpp_runtime] {
         println!("cargo:rerun-if-changed={}", input.display());
     }
+}
+
+/// The companion is built with a newer C++ library than older NDKs ship. It then asks for
+/// functions their runtime does not have, and the app closes as soon as it starts: 0.1.13 did.
+/// `std::__hash_memory` is the newest of them, and NDK r30 is the first with it.
+fn check_cpp_runtime(companion: &Path, cpp_runtime: &Path) {
+    const NEWEST: &[u8] = b"_ZNSt6__ndk113__hash_memoryEPKvm";
+    let has = |path: &Path| {
+        fs::read(path)
+            .unwrap_or_else(|error| panic!("could not read {}: {error}", path.display()))
+            .windows(NEWEST.len())
+            .any(|bytes| bytes == NEWEST)
+    };
+    assert!(
+        !has(companion) || has(cpp_runtime),
+        "this NDK's C++ runtime is too old for the locked WebRTC build; use the NDK in docs/development.md"
+    );
 }

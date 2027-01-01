@@ -31,6 +31,22 @@ if compgen -G "$appdir/usr/lib/libwayland-*" >/dev/null; then
   exit 1
 fi
 
+# WebKitGTK was compiled against this image's FreeType and runs with the system's, which
+# from 2.13 on lays out two colour font structs differently: emoji in a COLRv1 font then
+# end the process. Its imports of the two functions that fill them go through
+# raven-freetype.c instead, by renaming them to names of the same length.
+here=$(cd "$(dirname "$0")" && pwd)
+webkit="$appdir/usr/lib/libwebkit2gtk-4.1.so.0"
+# shellcheck disable=SC2046
+gcc -shared -fPIC -O2 -Wall -Wextra -Werror -o "$appdir/usr/lib/libraven-freetype.so" \
+  "$here/linux/raven-freetype.c" $(pkg-config --cflags --libs freetype2)
+for function in Get_Paint Get_Colorline_Stops; do
+  LC_ALL=C sed -i "s/\x00FT_$function\x00/\x00RV_$function\x00/g" "$webkit"
+  nm -D --undefined-only "$webkit" | grep -w "RV_$function" >/dev/null
+done
+patchelf --add-needed libraven-freetype.so "$webkit"
+patchelf --print-needed "$webkit" | grep -x libraven-freetype.so >/dev/null
+
 # GStreamer's core and what it shares with system plugins go into a folder per library, so
 # the hook can take each one from the system or from here (see raven-gstreamer.sh).
 core="$appdir/usr/lib/gstreamer-core"
@@ -50,7 +66,6 @@ for name in 'libgst*-1.0' 'libglib-2.0' 'libgobject-2.0' 'libgio-2.0' 'libgmodul
 done
 test -f "$core/libgstreamer-1.0.so.0/libgstreamer-1.0.so.0"
 test -f "$core/libglib-2.0.so.0/libglib-2.0.so.0"
-here=$(cd "$(dirname "$0")" && pwd)
 install -m 0644 "$here/linux/raven-gstreamer.sh" "$appdir/apprun-hooks/raven-gstreamer.sh"
 if ! grep -qF 'apprun-hooks/"raven-gstreamer.sh"' "$appdir/AppRun"; then
   sed -i 's|^source "$this_dir"/apprun-hooks/"linuxdeploy-plugin-gtk.sh"$|&\nsource "$this_dir"/apprun-hooks/"raven-gstreamer.sh"|' "$appdir/AppRun"

@@ -25,6 +25,12 @@ If neither a window nor a terminal message appears, start the AppImage from a te
 
 **Settings › System check** lists what Raven uses from your system: the web view, display, graphics, GStreamer, the screen-sharing portal, PipeWire's tools, sound devices and the password store. For each it says whether it works, what you can't do without it and how to fix it. **Copy report** copies that as text for a bug report; it names parts of your system, not you or your server. Raven checks when you open the page or choose **Check again**, not in the background.
 
+## Colour emoji
+
+Up to Raven 0.1.13 the AppImage's window could go blank, or Raven could close, as soon as it drew an emoji with a colour font in the COLRv1 format, on a system with FreeType 2.13 or newer (Ubuntu 24.04, Fedora, Arch and others). Fedora's Noto Color Emoji is such a font, and so is a newer Noto Color Emoji you installed yourself. The terminal showed a line with `stl_vector.h` and `colrv1_configure_skpaint`.
+
+**From Raven 0.1.14** the AppImage draws these fonts; there is nothing to install or change. The `.deb`, `.rpm` and Arch packages use your system's WebKitGTK, which is built for your system's FreeType.
+
 ## GStreamer
 
 Raven's window plays video through GStreamer, a media library that comes from your distribution. **Raven does not include it.** The rest of this page says how to tell whether you need to install it, how to install it, and what happens without it.

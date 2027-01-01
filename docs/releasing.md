@@ -427,6 +427,12 @@ the AppImage again with the same linuxdeploy plugin:
 - it removes the bundled `libwayland-*`, which has to match the host's libEGL and Mesa
   (with a bundled copy, WebKit on Mesa 26 fails with `EGL_BAD_PARAMETER` and the window
   stays empty);
+- it points WebKit's calls to `FT_Get_Paint` and `FT_Get_Colorline_Stops` at
+  `libraven-freetype.so` (`linux/raven-freetype.c`). WebKit is compiled against the builder's
+  FreeType 2.11 and runs with the system's; FreeType 2.13 made two colour font structs larger
+  under the same soname, which ends WebKit's page process on the first emoji from a COLRv1
+  font. The library translates them and passes everything through on older FreeType. Once the
+  builder has FreeType 2.13 or newer it no longer compiles, and should be removed;
 - it moves GStreamer's core, GLib and what they share with system plugins to
   `usr/lib/gstreamer-core`, one folder per library, and adds `linux/raven-gstreamer.sh` to
   `AppRun`. At start that script takes each of them from the system when it has GStreamer,

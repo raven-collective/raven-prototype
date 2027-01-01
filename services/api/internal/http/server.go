@@ -18,6 +18,7 @@ import (
 
 	"raven/services/api/internal/auth"
 	"raven/services/api/internal/database"
+	"raven/services/api/internal/handover"
 	profilemedia "raven/services/api/internal/media"
 	"raven/services/api/internal/relay"
 
@@ -91,6 +92,11 @@ type Server struct {
 	chatFileDeclare  sync.Mutex
 	chatFileLocks    *keyedMutex
 	chatFileArrivals *chatFileArrivals
+	// Files that pass through without being stored (chat_hand_overs.go).
+	handOvers     *handover.Relay
+	handOverUsage *relay.DailyUsage
+	handOverDaily int64
+	handOverRate  *relay.Bucket
 	// linkPreviews fetches the cards for links in messages; nil when they are off.
 	linkPreviews *chatLinkPreviewer
 	// inviteLocks keeps one account's invite count and insert together.
@@ -281,6 +287,7 @@ func New(db *database.DB) *Server {
 		chatLocks:             newKeyedMutex(),
 		chatFileLocks:         newKeyedMutex(),
 		chatFileArrivals:      newChatFileArrivals(),
+		handOvers:             handover.New(handover.Budget),
 		linkPreviews:          newChatLinkPreviewerFromEnv(),
 		inviteLocks:           newKeyedMutex(),
 		serverVersion:         fallbackString(os.Getenv("RAVEN_VERSION"), "0.1.0"),
@@ -300,6 +307,7 @@ func New(db *database.DB) *Server {
 	s.setParticipantName = s.liveKitSetParticipantName
 	s.voiceLimitsSeen = newVoiceLimitTracker()
 	s.callVotes = newCallVotes()
+	s.configureHandOvers()
 	s.workshop = relay.NewRegistry(relay.LimitsFromEnv())
 	s.workshop.OnEvent = s.publishWorkshopEvent
 	s.relayServer = relay.NewServer(s.workshop, relayPolicy{s})
@@ -519,7 +527,7 @@ func (s *Server) routes() {
 			return allowedCORSOrigin(origin)
 		},
 		AllowHeaders:  "Origin, Content-Type, Accept, X-Session-ID, X-Raven-OS, X-Raven-Device, X-Raven-Client-Version, X-Raven-Capabilities, X-Request-ID, X-Idempotency-Key, X-Chunk-SHA256",
-		ExposeHeaders: "X-Session-ID, X-Request-ID, Retry-After, X-Chunk-SHA256",
+		ExposeHeaders: "X-Session-ID, X-Request-ID, Retry-After, X-Chunk-SHA256, X-Hand-Over",
 		// PUT carries the bytes of a chat attachment's variant.
 		AllowMethods: "GET,POST,PUT,PATCH,DELETE,OPTIONS",
 		// Without an age a webview asks again before almost every request, which doubles

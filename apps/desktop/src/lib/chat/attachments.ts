@@ -22,10 +22,20 @@ export interface AttachmentLimits {
   kinds: Record<string, AttachmentKindLimits>;
   sources: string[];
   maxPerMessage: number;
+  /** Files that go straight to the other person, where the server passes them on. */
+  handOver?: HandOverLimits;
 }
 
-/** Which source each kind this version can show comes from. */
-const SHOWN: Record<string, string> = { image: "stored", gif: "library", sticker: "library", file: "stored" };
+export interface HandOverLimits {
+  /** How many days an offer stands. */
+  days: number;
+}
+
+/** The source of a file that is handed over: it passes through the server and is not stored. */
+export const HAND_OVER = "handover";
+
+/** The sources this version can show each kind from. */
+const SHOWN: Record<string, string[]> = { image: ["stored"], gif: ["library"], sticker: ["library"], file: ["stored", HAND_OVER] };
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const isPositive = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value > 0;
@@ -55,7 +65,8 @@ export function attachmentLimits(properties: Record<string, unknown> | undefined
   }
   const sources = Array.isArray(raw.sources) ? raw.sources.filter((source): source is string => typeof source === "string") : [];
   if (Object.keys(kinds).length === 0 || sources.length === 0) return null;
-  return { kinds, sources, maxPerMessage: Math.floor(raw.maxPerMessage) };
+  const handOver = sources.includes(HAND_OVER) && isRecord(raw.handOver) && isPositive(raw.handOver.days) ? { handOver: { days: raw.handOver.days } } : {};
+  return { kinds, sources, maxPerMessage: Math.floor(raw.maxPerMessage), ...handOver };
 }
 
 /** How big a poll can be, from `chat.polls` in the server's properties. */
@@ -116,7 +127,7 @@ export function fileKindLimits(limits: AttachmentLimits | null): { maxBytes: num
 
 /** Whether this version of Raven can draw an attachment, rather than only mention it. */
 export function canShow(attachment: Pick<ChatAttachment, "kind" | "source">): boolean {
-  return SHOWN[attachment.kind] === attachment.source;
+  return SHOWN[attachment.kind]?.includes(attachment.source) ?? false;
 }
 
 /** "Photo", "2 photos", "report.pdf", "report.pdf and 2 more". Empty when there is nothing attached. */

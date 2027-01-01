@@ -230,7 +230,7 @@ function OpenConversation({
   const [forwarding, setForwarding] = useState<string[] | null>(null);
   const [writingPoll, setWritingPoll] = useState(false);
   const [dropping, setDropping] = useState(false);
-  const limits = useSendLimits(data);
+  const limits = useSendLimits(data, summary.kind === "dm");
   // What was open over this conversation does not wait for it to come back.
   useEffect(() => {
     if (active) return;

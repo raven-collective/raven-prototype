@@ -146,6 +146,16 @@ each makes the transfer faster, up to eight. They work independently, so a slow 
 failed chunk does not hold up the others. Two uploads and three downloads run at once,
 smallest first, and files up to 16 MB may start beside them.
 
+A file that is handed over is not uploaded. `transfers/serve.rs` keeps one long poll open
+for all the files on offer and reads, hashes and sends only the chunks the other device asks
+for. Receiving uses the download engine, with one connection while the sender is away, and
+reads the finished file again to compare it with the sender's. Such a file does not take one
+of the places above, because it may wait for days. In the browser and in the Android app
+`web/src/native/transfers.ts` does the same with slices of the chosen file. Files up to
+64 MB are kept in the browser's storage, so they survive a reload; a larger one can be
+handed over only while its page is open, and the offer is taken back the next time Raven
+opens there. How the server passes the bytes on is in [chat.md](chat.md#hand-overs).
+
 Calls come first (`transfers/priority.rs`). During one, files share a single paced
 connection. It starts at 40% of the speed measured outside a call and goes up by 10%
 every two seconds while the call's ping stays within 20 ms of its resting value. When

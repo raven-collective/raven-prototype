@@ -191,10 +191,10 @@ function LibraryAttachments({ attachments, footer }: RendererProps) {
 }
 
 /** Files, one card each. */
-function FileAttachments({ conversationId, attachments, mine = false }: RendererProps) {
+function FileAttachments({ conversationId, attachments, mine = false, senderName }: RendererProps) {
   return (
     <div className="flex flex-col gap-1">
-      {attachments.map((attachment) => <FileCard key={attachment.id} conversationId={conversationId} attachment={attachment} mine={mine} />)}
+      {attachments.map((attachment) => <FileCard key={attachment.id} conversationId={conversationId} attachment={attachment} mine={mine} senderName={senderName} />)}
     </div>
   );
 }

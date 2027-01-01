@@ -203,7 +203,7 @@ pub async fn send(
         StatusCode::CONFLICT if upload => {
             // PUT distinguishes conflicting bytes from a stopped upload in its error body.
             let bytes = read_limited(response, stop, 4096).await?;
-            if String::from_utf8_lossy(&bytes).contains("no longer being sent") {
+            if String::from_utf8_lossy(&bytes).contains("no longer being") {
                 "stopped"
             } else {
                 "changed"

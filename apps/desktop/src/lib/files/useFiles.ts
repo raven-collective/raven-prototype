@@ -27,12 +27,13 @@ export function useFileUsage(wanted: boolean): FileUsage | null {
 
 /**
  * What can be sent with a message to this server, or null when nothing can. Null means no
- * attach button, no drop and no paste of anything but text.
+ * attach button, no drop and no paste of anything but text. `direct`: a conversation between
+ * two people, the only kind a file can be handed over in.
  */
-export function useSendLimits(data: RavenShellData): SendLimits | null {
+export function useSendLimits(data: RavenShellData, direct = false): SendLimits | null {
   const { properties } = data.serverProperties;
   const { sendFiles, maxFilesGb } = capabilitiesOf(data.user);
-  return useMemo(() => sendLimits(attachmentLimits(properties), { sendFiles, maxFilesGb }), [properties, sendFiles, maxFilesGb]);
+  return useMemo(() => sendLimits(attachmentLimits(properties), { sendFiles, maxFilesGb }, direct), [properties, sendFiles, maxFilesGb, direct]);
 }
 
 /**

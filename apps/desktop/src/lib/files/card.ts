@@ -2,11 +2,15 @@
 // and what this computer is doing with it. Pure, so every state is tested.
 
 import type { ChatAttachment } from "../chat/types";
-import { fileSize, progressText } from "./format";
+import { isAndroid } from "@/mobileNative/platform";
+import { isAppleMobile, isWeb } from "@/lib/platform";
+import { fileSize, isolated, progressText } from "./format";
 import type { Transfer } from "./transfers";
 
 export type FileAction =
   | "download"
+  /** Take a file that is handed over. */
+  | "receive"
   | "pause"
   | "resume"
   | "retry"
@@ -29,6 +33,8 @@ export interface FileCardState {
   /** Held back because of a call. */
   slowed: boolean;
   bytesPerSecond: number;
+  /** More to know before choosing, under the card's line. */
+  note?: string;
 }
 
 /** Trying these again would get the same answer. */
@@ -57,7 +63,7 @@ function moving(transfer: Transfer, label: string, waitingToStart: string): Pick
     case "paused":
       return { status: `Paused · ${progressText(transfer.doneBytes, transfer.size)}`, announce: "Paused" };
     case "waiting": {
-      const waiting = transfer.waitingFor === "sender" ? "Waiting for the sender" : transfer.waitingFor === "network" ? "Waiting for the network" : "Waiting";
+      const waiting = transfer.waitingFor === "limit" ? "Today’s limit for handing files over is used up. It goes on tomorrow." : transfer.waitingFor === "sender" ? "Waiting for the sender" : transfer.waitingFor === "network" ? "Waiting for the network" : "Waiting";
       return { status: waiting, announce: waiting };
     }
     default:
@@ -106,6 +112,62 @@ export function fileCardState({
   return state(size, "", ["download"]);
 }
 
+const IN_TRANSIT = "It isn’t end-to-end encrypted yet: the server, and any network service in front of it, could read it as it passes.";
+
+/** Under the tray, before a file is handed over. `name` is who it goes to. */
+export function handOverNote(name: string, days: number): string {
+  return `Not stored on the server. ${isolated(name)} can receive it for ${days} days, while ${isWeb ? "this page" : "Raven"} is open here. ${IN_TRANSIT}`;
+}
+
+/** The most this device can take in one piece, where the page has to hold it. Null for no limit. */
+export function receiveLimit(): number | null {
+  if (isAppleMobile) return 256 * 1024 ** 2;
+  if (isAndroid || (isWeb && /Android/.test(navigator.userAgent))) return 1024 ** 3;
+  return isWeb ? 2 * 1024 ** 3 : null;
+}
+
+/**
+ * The card of a file that is handed over. Nothing of it is on the server, so what it says
+ * depends on both devices: this one, and the one that has the file.
+ */
+export function handOverCardState({
+  attachment,
+  mine,
+  senderName,
+  upload,
+  download,
+  limit = null,
+}: {
+  attachment: Pick<ChatAttachment, "size" | "fileState">;
+  mine: boolean;
+  senderName: string;
+  upload?: Transfer;
+  download?: Transfer;
+  limit?: number | null;
+}): FileCardState {
+  const size = fileSize(attachment.size);
+  const sender = isolated(senderName || "the sender");
+  if (download?.state === "complete") return state(`Saved · ${size}`, "Saved", ["open", "show"]);
+  if (upload?.state === "failed" && attachment.fileState !== "received") return state(upload.error?.message || "That didn’t work.", "Stopped", [], { failed: true });
+  if (attachment.fileState === "received") return state(`Received · ${size}`, "Received", []);
+  if (attachment.fileState === "expired") return state("Not received in time", "Ended", download ? ["cancel"] : []);
+  if (attachment.fileState !== "offered") return state("Hand-over ended", "Ended", download ? ["cancel"] : []);
+  if (mine) {
+    if (!upload) return state(`Offered from another device · ${size}`, "", ["stop"]);
+    if (upload.state === "complete") return state(`Received · ${size}`, "Received", []);
+    const idle = upload.state === "queued" || (upload.state === "waiting" && upload.waitingFor === "receiver");
+    if (!idle) return transferCard(upload, "Handing over", "", "stop");
+    const part = upload.doneBytes > 0 ? { progress: fraction(upload) } : {};
+    return state(`Waiting to be received · ${size}`, "Waiting to be received", ["stop"], { ...part, note: `Not stored. Keep ${isWeb ? "this page" : "Raven"} open until it is received.` });
+  }
+  if (download) {
+    const card = transferCard(download, "Receiving", "Waiting to receive", "cancel");
+    return download.state === "waiting" && download.waitingFor === "sender" ? { ...card, status: `Waiting for ${sender}`, announce: `Waiting for ${sender}`, note: `Not stored. It goes on when ${sender} is online.` } : card;
+  }
+  if (limit !== null && attachment.size > limit) return state(size, "", [], { note: `Not stored. Available while ${sender} is online. It is too large to receive ${isAndroid ? "in this app" : "in a browser"}: receive it in Raven on a computer.` });
+  return state(size, "", ["receive"], { note: `Not stored. Available while ${sender} is online. ${IN_TRANSIT}` });
+}
+
 /** The card of a file whose message has not reached the server yet. */
 export function unsentFileCard(size: number): FileCardState {
   return state(fileSize(size), "", []);
@@ -121,6 +183,6 @@ export function speedNote(card: Pick<FileCardState, "slowed" | "bytesPerSecond">
 /** A card where this app cannot move files: what the file is, and where to get it. */
 export function onlyShown(card: FileCardState): FileCardState {
   if (!card.actions.length) return card;
-  const get = card.actions.includes("download") ? " · Download it in Raven for desktop" : "";
+  const get = card.actions.includes("download") || card.actions.includes("receive") ? " · Download it in Raven for desktop" : "";
   return { ...card, status: `${card.status}${get}`, actions: [] };
 }

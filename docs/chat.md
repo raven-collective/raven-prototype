@@ -316,7 +316,7 @@ Under `/v1/chat/conversations/:id`:
 
 | Method and path | Behavior |
 |---|---|
-| `POST /attachments` | Declare `{clientUploadId, kind, source, contentType, size, name?, width?, height?, placeholder?, variants: [{variant, contentType, size}]}`. Accepts `image` and `file` with source `stored` (a file has no variants, see Files). Requires send access. Returns `{attachment, missingVariants}` (`201`, or `200` for the same uploader/upload id, whatever its current state). |
+| `POST /attachments` | Declare `{clientUploadId, kind, source, contentType, size, name?, width?, height?, placeholder?, variants: [{variant, contentType, size}]}`. Accepts `image` and `file` with source `stored`, and `file` with source `handover` (a file has no variants, see Files and Hand-overs). Requires send access. Returns `{attachment, missingVariants}` (`201`, or `200` for the same uploader/upload id, whatever its current state). |
 | `PUT /attachments/:attachmentId/variants/:variant` | Raw bytes for a declared variant, owned by the caller and not yet attached. Checks size, detected MIME type and image header dimensions. Returns `{attachment, missingVariants}`. A repeated successful variant PUT is a no-op. The object is written before the conversation is locked, so a slow store never delays sends; the lock is held only to record the key. A retry that loses the race deletes its own copy. |
 | `GET /attachments/:attachmentId/variants/:variant` | Uploader-only before sending. Afterwards requires conversation read access, a message at/above the viewer's floor, not hidden by them and not deleted; otherwise `404`. Returns the variant MIME type, private immutable cache headers, an object-key ETag and `nosniff`. Authorization precedes conditional `304`. |
 
@@ -386,6 +386,59 @@ Read access follows the same rules as a picture's. The variant route answers `40
   `RAVEN_FILES_MEDIA_PREFIX` (default `chat-files`). The server's settings are in
   `docs/self-hosting.md`.
 - The account export includes the complete files in the messages it holds, as they are.
+
+### Hand-overs
+
+An attachment of kind `file` and source `handover` is a file that goes from one person's
+device to the other's without being stored (`internal/http/chat_hand_overs.go`,
+`internal/handover`). The sender chooses it file by file; a file is stored unless they do.
+The server keeps its name, size and state (`chat_hand_overs`). Its bytes pass through
+memory and are never written to a disk, a database or the media store.
+
+- Only in a direct message. In any other conversation it is refused (`422`).
+- `fileState` is `offered`, then `received`, `stopped` (by the sender) or `expired` (nothing
+  moved for 7 days). Every change is a `message.updated` event, as for a stored file.
+- Nothing moves until the other person presses Receive, and only while both devices are
+  connected. If either goes away, it goes on from the last checked chunk.
+- There is no size limit, and it does not count towards anyone's file quota. Each person has
+  a daily traffic limit, counted for the sender. It needs the `files.send` capability, and
+  one person may have 50 offers open.
+- It can't be forwarded or saved (`409`), is not in the account export, and is not listed
+  under `GET /v1/account/files`.
+
+It moves in chunks of 512 KB, up to 4 MB for very large files. The receiving device asks
+for the chunks it wants; the sending device keeps one long poll open for all its offers, is
+told which chunks are wanted, and brings those. All of it is ordinary HTTPS requests to the
+API, so it works wherever Raven itself does.
+
+| Method and path | Behavior |
+|---|---|
+| `GET …/file/chunks/:n` | The other person only, and only while the two can write to each other. Waits up to 25 seconds, then `204`: ask again. `X-Hand-Over` on a `204` says `arriving` (the sender is bringing it) or `limit` (the sender's daily limit is reached). `Cache-Control: no-store`. `409` once it is over. |
+| `PUT …/file/chunks/:n` | The sender only, with `X-Chunk-SHA256`, checked before it is passed on. `204`, also for a chunk nobody wants any more: those bytes are let go. |
+| `GET …/file/digest`, `POST …/file/digest` | What the whole file adds up to: the SHA-256 of its chunks' SHA-256s, one after the other. The receiving device reads the finished file again and compares before it says that the file was received. |
+| `POST …/file/received` | The other person has the whole file, checked. |
+| `POST …/file/stop` | The sender takes it back. |
+| `POST /v1/chat/hand-overs/wait` | The sender's poll: `{files: [{id, sending: [n], hashing}], room}`. `sending` lists the chunks it is bringing now; a chunk it was given and does not list is asked for again. Returns `{wanted: [{id, chunks, digest}], ended: [{id, state}], limited}` as soon as something is wanted, or after 25 seconds. Only the newest poll for a file is given chunks. |
+
+**Memory.** At most 8 MB of one file, and 64 MB in all, is held or on its way, whatever the
+size of the files. A chunk is asked for only when there is room for it. One that arrived and
+is not taken within a minute is let go.
+
+**In a browser and the Android app.** The page does the work of the native engine. What the
+receiver has so far is kept in the browser's IndexedDB until the file is saved, so a reload
+goes on by itself. The sender's page keeps a file of up to 64 MB the same way; a larger one
+is handed over only while that page stays open, and its offer is taken back when Raven is
+next opened there. Receiving stops at 2 GB in a desktop browser, 1 GB on Android and 256 MB
+on an iPhone or iPad: above that the card says to use the desktop app.
+
+**Who can read it.** The connection is encrypted to the server, not from person to person.
+The server, and a CDN or proxy in front of it, could read a file as it passes. The tray
+and the card say so.
+
+`properties.chat.attachments` announces it: `sources` holds `handover`, and `handOver` is
+`{days, dailyBytes}` (`dailyBytes` is `0` without a limit). Without that, clients do not
+offer it. Raven 0.1.13 and earlier show such a file as "Sent from a newer version of Raven.
+Update to see it."
 
 ### Desktop attachment preparation
 

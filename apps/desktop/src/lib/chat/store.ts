@@ -14,6 +14,7 @@ import { modeFor } from "./notify";
 import type { ChatApi, ForwardInput } from "./chatApi";
 import type { PickedFile } from "../files/transfers";
 import { failureText, httpStatusOf } from "./errors";
+import { HAND_OVER } from "./attachments";
 import { HandoffLedger, type Handoff } from "./handoffs";
 import {
   classifySendFailure,
@@ -774,7 +775,7 @@ export class ChatStore {
           .createAttachment(conversationId, {
             clientUploadId: attachment.clientUploadId,
             kind: attachment.kind,
-            source: "stored",
+            source: description.handOver ? HAND_OVER : "stored",
             contentType: description.contentType,
             size: description.size,
             name: description.name || undefined,
@@ -813,7 +814,7 @@ export class ChatStore {
       }
       attachmentIds.push(attachment.attachmentId!);
       if (description.file) {
-        files.push({ conversationId, clientMessageId, attachmentId: attachment.attachmentId!, name: description.name, file: description.file, chunkSize: attachment.chunkSize ?? 0, sent: false });
+        files.push({ conversationId, clientMessageId, attachmentId: attachment.attachmentId!, name: description.name, file: description.file, chunkSize: attachment.chunkSize ?? 0, ...(description.handOver ? { handOver: true as const } : {}), sent: false });
       }
     }
     // Before the send: its message can arrive, and take the pending one away, ahead of the answer.

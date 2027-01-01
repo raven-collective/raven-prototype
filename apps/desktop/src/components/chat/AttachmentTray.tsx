@@ -6,6 +6,7 @@ import { Switch } from "@/components/ui/switch";
 import { getLocalUrl, localKey } from "@/lib/chat/media";
 import { couldBePhoto, trayFileName, type SendAs, type Tray, type TrayItem } from "@/lib/chat/tray";
 import { fileFamily } from "@/lib/files/format";
+import { handOverNote } from "@/lib/files/card";
 import type { FileProblem, SendLimits } from "@/lib/files/limits";
 import { cn } from "@/lib/utils";
 import { placeholderUrl, useCachedUrl } from "./attachmentHooks";
@@ -60,6 +61,8 @@ export function AttachmentTray({
   onSendAs,
   onRename,
   onOpenSettings,
+  onHandOver,
+  name,
 }: {
   tray: Tray;
   limits: SendLimits;
@@ -70,6 +73,9 @@ export function AttachmentTray({
   onSendAs: (ids: string[], as: SendAs) => void;
   onRename: (id: string, typed: string) => void;
   onOpenSettings: () => void;
+  onHandOver: (id: string, handOver: boolean) => void;
+  /** Who the conversation is with. */
+  name: string;
 }) {
   const switchId = useId();
   const hintId = useId();
@@ -78,6 +84,7 @@ export function AttachmentTray({
   const files = tray.items.filter((item) => item.as === "file");
   const errors = [...new Set(photos.flatMap((item) => (item.error ? [item.error] : [])))];
   const canBeFile = Boolean(limits.file && limits.mayFile);
+  const handingOver = Boolean(limits.handOver) && files.some((item) => item.handOver);
   // The original goes, so whatever the camera wrote into it goes too.
   const imagesAsFiles = files.some((item) => couldBePhoto(item) || fileFamily(trayFileName(item)) === "image");
   return (
@@ -119,10 +126,12 @@ export function AttachmentTray({
                 onSendAsPhoto={() => onSendAs([item.id], "photo")}
                 onRemove={() => onRemove(item.id)}
                 onOpenSettings={onOpenSettings}
+                onHandOver={limits.handOver ? (handOver) => onHandOver(item.id, handOver) : undefined}
               />
             ))}
           </ul>
-          {imagesAsFiles ? <p className="mt-1 text-caption text-subtle">An image sent as a file goes as it is, including any location in it.</p> : null}
+          {handingOver ? <p className="mt-1 ps-[30px] text-caption text-subtle">{handOverNote(name, limits.handOver!.days)}</p> : null}
+          {imagesAsFiles ? <p className="mt-1 ps-[30px] text-caption text-subtle">An image sent as a file goes as it is, including any location in it.</p> : null}
         </>
       ) : null}
     </div>

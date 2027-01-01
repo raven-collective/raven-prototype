@@ -5,7 +5,8 @@ import { toast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { chatApi } from "@/lib/chat/chatApi";
 import type { ChatAttachment } from "@/lib/chat/types";
-import { fileCardState, onlyShown, speedNote, unsentFileCard, type FileAction, type FileCardState } from "@/lib/files/card";
+import { HAND_OVER } from "@/lib/chat/attachments";
+import { fileCardState, handOverCardState, onlyShown, receiveLimit, speedNote, unsentFileCard, type FileAction, type FileCardState } from "@/lib/files/card";
 import { isolated, shortFileName } from "@/lib/files/format";
 import { canTransferFiles } from "@/lib/files/available";
 import { downloadId, transfers } from "@/lib/files/transfers";
@@ -15,6 +16,7 @@ import { FileIcon, FileName } from "./FileName";
 
 const ACTIONS: Record<FileAction, { label: string; icon: LucideIcon }> = {
   download: { label: "Download", icon: Download },
+  receive: { label: "Receive", icon: Download },
   pause: { label: "Pause", icon: Pause },
   resume: { label: "Resume", icon: Play },
   retry: { label: "Try again", icon: RotateCw },
@@ -85,6 +87,7 @@ export function FileCardFrame({ name, card, onAction, busy = false }: { name: st
           <div className={cn("h-full rounded-full", card.failed ? "bg-foreground/25" : "bg-muted-foreground")} style={{ width: `${card.progress * 100}%` }} />
         </div>
       ) : null}
+      {card.note ? <p className="mt-1.5 text-caption text-subtle">{card.note}</p> : null}
       <span className="sr-only" role="status">{announcement}</span>
     </div>
   );
@@ -107,12 +110,13 @@ function useCanOpen(name: string, wanted: boolean): boolean {
 }
 
 /** One file in a sent message, with what can be done with it now. */
-export function FileCard({ conversationId, attachment, mine }: { conversationId: string; attachment: ChatAttachment; mine: boolean }) {
+export function FileCard({ conversationId, attachment, mine, senderName = "" }: { conversationId: string; attachment: ChatAttachment; mine: boolean; senderName?: string }) {
+  const handOver = attachment.source === HAND_OVER;
   const upload = useTransfer(attachment.id);
   const download = useTransfer(downloadId(attachment.id));
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const known = fileCardState({ attachment, mine, upload, download });
+  const known = handOver ? handOverCardState({ attachment, mine, senderName, upload, download, limit: receiveLimit() }) : fileCardState({ attachment, mine, upload, download });
   const card = canTransferFiles ? known : onlyShown(known);
   const canOpen = useCanOpen(download?.name ?? attachment.name ?? "", card.actions.includes("open"));
   const actions = canOpen ? card.actions : card.actions.filter((action) => action !== "open");
@@ -133,7 +137,8 @@ export function FileCard({ conversationId, attachment, mine }: { conversationId:
   const act = (action: FileAction) => {
     switch (action) {
       case "download":
-        return void run(() => transfers.download({ conversationId, attachmentId: attachment.id, name: attachment.name || "file", size: attachment.size, chunkSize: attachment.chunkSize ?? 0 }));
+      case "receive":
+        return void run(() => transfers.download({ conversationId, attachmentId: attachment.id, name: attachment.name || "file", size: attachment.size, chunkSize: attachment.chunkSize ?? 0, ...(handOver ? { handOver } : {}) }));
       case "pause":
         return void run(() => transfers.pause(shown));
       case "resume":
@@ -160,10 +165,10 @@ export function FileCard({ conversationId, attachment, mine }: { conversationId:
         <ConfirmDialog
           open
           onOpenChange={setStopping}
-          title={`Stop sending ${isolated(shortFileName(attachment.name, 32))}?`}
-          description="Nobody can download it after this. The message stays and says the file was stopped."
-          confirmLabel="Stop sending"
-          cancelLabel="Keep sending"
+          title={`Stop ${handOver ? "handing over" : "sending"} ${isolated(shortFileName(attachment.name, 32))}?`}
+          description={handOver ? "It can’t be received after this. The message stays and says so." : "Nobody can download it after this. The message stays and says the file was stopped."}
+          confirmLabel={handOver ? "Stop" : "Stop sending"}
+          cancelLabel={handOver ? "Keep offering" : "Keep sending"}
           destructive
           busy={busy}
           onConfirm={stop}

@@ -35,6 +35,8 @@ export interface TrayItem extends TrayInput {
   error?: string;
   /** What the person called the file, when they renamed it. */
   name?: string;
+  /** Goes straight to the other person instead of being stored. Chosen file by file. */
+  handOver?: boolean;
 }
 
 export interface Tray {
@@ -209,6 +211,11 @@ export class TrayStore {
     this.patch(conversationId, id, { name, ...(item.prepared ? { prepared: { ...item.prepared, name } } : {}) });
   }
 
+  /** Whether a file goes straight to the other person, or is stored for them as usual. */
+  setHandOver(conversationId: string, id: string, handOver: boolean) {
+    if (this.get(conversationId).items.some((item) => item.id === id && item.as === "file")) this.patch(conversationId, id, { handOver });
+  }
+
   /** Full quality: not resized or re-encoded. Every photo in the tray is prepared again. */
   setFullQuality(conversationId: string, fullQuality: boolean) {
     const tray = this.get(conversationId);
@@ -240,7 +247,7 @@ export class TrayStore {
    */
   take(conversationId: string): PreparedAttachment[] {
     const tray = this.get(conversationId);
-    const prepared = tray.items.flatMap((item) => (item.prepared ? [item.prepared] : []));
+    const prepared = tray.items.flatMap((item) => (item.prepared ? [item.as === "file" && item.handOver ? { ...item.prepared, handOver: true as const } : item.prepared] : []));
     for (const item of tray.items) this.generations.delete(item.id);
     this.set(conversationId, { ...tray, items: [] });
     return prepared;

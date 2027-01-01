@@ -78,6 +78,7 @@ func migrateVersioned(db *sql.DB, driver string) error {
 		{version: "2026122301_chat_files", statements: chatFileStatements()},
 		{version: "2026122401_outside_view", statements: outsideViewStatements()},
 		{version: "2027010101_push", statements: pushStatements()},
+		{version: "2027010102_hand_over", statements: handOverStatements()},
 	}
 	for _, migration := range migrations {
 		if err := applyUpdateMigration(db, driver, migration); err != nil {

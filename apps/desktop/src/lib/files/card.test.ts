@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fileCardState, onlyShown, speedNote } from "./card";
+import { fileCardState, handOverCardState, onlyShown, speedNote } from "./card";
 import type { Transfer } from "./transfers";
 
 const MB = 1024 ** 2;
@@ -70,5 +70,43 @@ describe("where this app cannot move files", () => {
   test("a stopped file has nowhere to be downloaded from", () => {
     const card = onlyShown(fileCardState({ attachment: { size: 2048, fileState: "stopped" }, mine: false }));
     expect(card.status).toBe("Stopped before it was fully sent");
+  });
+});
+
+describe("a file that is handed over", () => {
+  const over = (fileState: string, more: Partial<Parameters<typeof handOverCardState>[0]> = {}) => handOverCardState({ attachment: { size: 100 * MB, fileState }, mine: false, senderName: "Sara", ...more });
+  const plain = (text: string | undefined) => (text ?? "").replace(/[\u2066-\u2069]/g, "");
+
+  test("says that it is not stored, when it can be had, and who could read it", () => {
+    const offer = over("offered");
+    expect(offer).toMatchObject({ status: "100 MB", actions: ["receive"] });
+    expect(plain(offer.note)).toBe("Not stored. Available while Sara is online. It isn’t end-to-end encrypted yet: the server, and any network service in front of it, could read it as it passes.");
+  });
+
+  test("where it can't be received there is no button, and the card says why", () => {
+    const offer = over("offered", { limit: 50 * MB });
+    expect(offer.actions).toEqual([]);
+    expect(offer.note).toContain("too large to receive");
+    expect(over("offered", { limit: 100 * MB }).actions).toEqual(["receive"]);
+  });
+
+  test("the sender's side", () => {
+    expect(over("offered", { mine: true, upload: upload({ state: "waiting", waitingFor: "receiver", doneBytes: 0 }) })).toMatchObject({ status: "Waiting to be received · 100 MB", actions: ["stop"], progress: null });
+    expect(over("offered", { mine: true, upload: upload() })).toMatchObject({ status: "Handing over · 25 MB of 100 MB", progress: 0.25, actions: ["pause", "stop"] });
+    expect(over("offered", { mine: true })).toMatchObject({ actions: ["stop"] });
+    expect(over("received", { mine: true, upload: upload({ state: "complete" }) })).toMatchObject({ status: "Received · 100 MB", actions: [] });
+    expect(over("stopped", { mine: true, upload: upload({ state: "failed", error: { code: "changed", message: "The file changed." } }) })).toMatchObject({ status: "The file changed.", failed: true, actions: [] });
+  });
+
+  test("waiting for someone who left, and for tomorrow", () => {
+    expect(plain(over("offered", { download: download({ state: "waiting", waitingFor: "sender" }) }).status)).toBe("Waiting for Sara");
+    expect(over("offered", { download: download({ state: "waiting", waitingFor: "limit" }) }).status).toContain("It goes on tomorrow");
+    expect(over("offered", { download: download({ state: "complete" }) })).toMatchObject({ actions: ["open", "show"] });
+  });
+
+  test("over", () => {
+    expect(over("stopped").actions).toEqual([]);
+    expect(over("expired").status).toBe("Not received in time");
+    expect(over("something newer").actions).toEqual([]);
   });
 });

@@ -876,6 +876,30 @@ GET /v1/admin/metrics
 Admin only. Prometheus text format. The metrics are listed in
 [chat-operations.md](chat-operations.md).
 
+### Files
+
+Stored files and files that are handed over use the same routes for their chunks.
+[chat.md](chat.md#files) has the rules for both.
+
+```http
+POST   /v1/chat/conversations/:id/attachments
+GET    /v1/chat/conversations/:id/attachments/:attachmentId/file
+PUT    /v1/chat/conversations/:id/attachments/:attachmentId/file/chunks/:n
+GET    /v1/chat/conversations/:id/attachments/:attachmentId/file/chunks/:n
+GET    /v1/chat/conversations/:id/attachments/:attachmentId/file/content
+POST   /v1/chat/conversations/:id/attachments/:attachmentId/file/stop
+```
+
+Only for a file that is handed over (`source: "handover"`), which the server passes on
+without storing it:
+
+```http
+POST   /v1/chat/hand-overs/wait
+GET    /v1/chat/conversations/:id/attachments/:attachmentId/file/digest
+POST   /v1/chat/conversations/:id/attachments/:attachmentId/file/digest
+POST   /v1/chat/conversations/:id/attachments/:attachmentId/file/received
+```
+
 ## Client Compatibility Gate
 
 Desktop requests carry the client's version, and its capabilities for the event stream:

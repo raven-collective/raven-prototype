@@ -17,6 +17,8 @@ export interface Handoff {
   name: string;
   file: PickedFile;
   chunkSize: number;
+  /** Kept here until the other person takes it, and not stored on the server. */
+  handOver?: true;
   /** The message is known to have arrived. */
   sent: boolean;
 }
@@ -36,10 +38,10 @@ export function readPickedFile(value: unknown): PickedFile | null {
 
 function readHandoff(value: unknown): Handoff | null {
   if (!value || typeof value !== "object") return null;
-  const { conversationId, clientMessageId, attachmentId, name, file, chunkSize, sent } = value as Partial<Handoff>;
+  const { conversationId, clientMessageId, attachmentId, name, file, chunkSize, handOver, sent } = value as Partial<Handoff>;
   const picked = readPickedFile(file);
   if (!picked || !isString(conversationId) || !isString(clientMessageId) || !isString(attachmentId) || !isString(name) || !isNumber(chunkSize)) return null;
-  return { conversationId, clientMessageId, attachmentId, name, file: picked, chunkSize, sent: sent === true };
+  return { conversationId, clientMessageId, attachmentId, name, file: picked, chunkSize, ...(handOver === true ? { handOver } : {}), sent: sent === true };
 }
 
 export function clearHandoffs(storage: OutboxStorage, scope: string): void {

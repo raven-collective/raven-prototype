@@ -19,9 +19,9 @@ export async function fileCheck(engine: Pick<TransferStore, "inspectPaths">, fil
 
 export const fileAttachments: Required<Pick<AttachmentBackend, "uploadFile" | "checkFile" | "abandonFile" | "fileFailed">> = {
   checkFile: (file, name) => fileCheck(transfers, file, name),
-  uploadFile: async ({ conversationId, attachmentId, name, file, chunkSize }) => {
+  uploadFile: async ({ conversationId, attachmentId, name, file, chunkSize, handOver }) => {
     try {
-      await transfers.upload({ conversationId, attachmentId, name, file, chunkSize });
+      await transfers.upload({ conversationId, attachmentId, name, file, chunkSize, handOver });
     } catch (error) {
       const failure = asTransferError(error);
       throw failure.code === "denied" ? new TransferError("denied", "Raven closed before it could start. Send it again.") : failure;

@@ -460,7 +460,7 @@ export function Composer({ conversationId, active = true, brief = false, name, r
                 selection.current = { start: element.selectionStart, end: element.selectionEnd };
                 setCaret(element.selectionStart); setSuggestionIndex(0); setDismissed(null);
                 typedColon.current = element.value.length === text.length + 1 && element.value[element.selectionStart - 1] === ":";
-                if (element.value.includes(":")) void loadEmoji().then(setEmojiData);
+                if (element.value.includes(":")) void loadEmoji().then(setEmojiData, () => undefined);
                 setText(element.value);
                 if (event.currentTarget.value.trim() && !editing) onTyping();
               }}

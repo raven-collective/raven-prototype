@@ -43,7 +43,8 @@ self.addEventListener("fetch", (event) => {
       const kept = await cache.match(request);
       if (kept) return kept;
       const response = await fetch(request);
-      if (response.ok) await cache.put(request, response.clone());
+      // Keeping a copy is extra: a full disk must not cost the page its file.
+      if (response.ok) event.waitUntil(cache.put(request, response.clone()).catch(() => undefined));
       return response;
     })());
   }

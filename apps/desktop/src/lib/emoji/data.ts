@@ -10,7 +10,7 @@ export interface EmojiEntry {
 export interface EmojiData { list: EmojiEntry[]; byShortcode: Map<string, EmojiEntry> }
 let loading: Promise<EmojiData> | undefined;
 
-/** Loaded once, lazily, outside the main bundle. */
+/** Loaded once, lazily, outside the main bundle. A failed load is forgotten, so the next call tries again. */
 export function loadEmoji(): Promise<EmojiData> {
   return loading ??= Promise.all([
     import("emojibase-data/en/data.json"),
@@ -29,12 +29,15 @@ export function loadEmoji(): Promise<EmojiData> {
     const byShortcode = new Map<string, EmojiEntry>();
     for (const entry of list) for (const code of entry.shortcodes) byShortcode.set(code, entry);
     return { list, byShortcode };
+  }).catch((error: unknown) => {
+    loading = undefined;
+    throw error;
   });
 }
 
 /** For pointer-enter and focus on a button that opens a picker, so the list is ready by the click. */
 export function preloadEmoji() {
-  void loadEmoji();
+  void loadEmoji().catch(() => undefined);
 }
 
 export function searchEmoji(data: EmojiData, query: string, limit = 64): EmojiEntry[] {

@@ -1,18 +1,19 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ChevronLeft, ChevronRight, Download, Images, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Images, X, ZoomIn, ZoomOut } from "lucide-react";
 import { useFullscreenContainer } from "@/components/ui/portal";
 import { toast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { useImageZoom } from "./useImageZoom";
 
 const iconButton = "flex h-9 w-9 items-center justify-center rounded-control text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40";
 
 /**
- * An image, large, over the whole window, with save and copy. Arrows move between images
- * when there are several; Escape, or a click anywhere but the image and the buttons, closes
- * and returns focus to whatever opened it.
+ * An image, large, over the whole window, with zoom, save and copy. Arrows move between
+ * images when there are several, or around a zoomed one; Escape, or a click anywhere but the
+ * image and the buttons, closes and returns focus to whatever opened it.
  */
 export function ImageViewerFrame({
   alt,
@@ -35,11 +36,13 @@ export function ImageViewerFrame({
   // Radix gives focus back only to a Dialog.Trigger, and the image that opened this isn't one.
   const opener = useRef<Element | null>(document.activeElement);
 
+  const zoom = useImageZoom(position?.index ?? 0);
+
   useEffect(() => {
-    if (!position) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "ArrowLeft") position.go(-1);
-      else if (event.key === "ArrowRight") position.go(1);
+      if (zoom.onKey(event)) return;
+      if (event.key === "ArrowLeft") position?.go(-1);
+      else if (event.key === "ArrowRight") position?.go(1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -85,6 +88,16 @@ export function ImageViewerFrame({
             </p>
             {/* A click that just misses one of these should not close. */}
             <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
+              <Tooltip label="Zoom out" shortcut="-">
+                <button type="button" aria-label="Zoom out" disabled={!zoom.zoomed} onClick={zoom.zoomOut} className={iconButton}>
+                  <ZoomOut className="h-4 w-4" />
+                </button>
+              </Tooltip>
+              <Tooltip label="Zoom in" shortcut="+">
+                <button type="button" aria-label="Zoom in" disabled={!zoom.canZoomIn} onClick={zoom.zoomIn} className={iconButton}>
+                  <ZoomIn className="h-4 w-4" />
+                </button>
+              </Tooltip>
               <Tooltip label="Save image…">
                 <button type="button" aria-label="Save image…" onClick={save} className={iconButton}>
                   <Download className="h-4 w-4" />
@@ -103,19 +116,34 @@ export function ImageViewerFrame({
             </div>
           </div>
           <div
-            className="relative flex min-h-0 flex-1 items-center justify-center px-16 pb-10 [container-type:size]"
+            ref={zoom.setStage}
+            // A zoomed image may fill this whole area, and is cut off under the strip above.
+            className="relative flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden px-16 pb-10 [container-type:size]"
+            onPointerDown={zoom.onPointerDown}
+            onClickCapture={zoom.onClickCapture}
             onClick={(event) => {
               // Only the dark area itself: what is drawn in it must be no larger than it looks.
-              if (event.target === event.currentTarget) onClose();
+              if (event.target === event.currentTarget || event.target === zoom.holder.current) onClose();
+              else if (event.target instanceof HTMLImageElement) zoom.onPictureClick(event);
             }}
           >
-            {children}
+            <div
+              ref={zoom.holder}
+              style={{ transform: zoom.transform }}
+              className={cn(
+                "flex h-full w-full items-center justify-center",
+                zoom.glide && "transition-transform duration-200 ease-out",
+                zoom.zoomed ? "[&_img]:cursor-grab [&_img]:active:cursor-grabbing" : "[&_img]:cursor-zoom-in",
+              )}
+            >
+              {children}
+            </div>
             {position ? (
               <>
-                <button type="button" aria-label="Previous image" disabled={position.index === 0} onClick={() => position.go(-1)} className={cn(iconButton, "absolute left-4 top-1/2 h-11 w-11 -translate-y-1/2 rounded-full")}>
+                <button type="button" aria-label="Previous image" disabled={position.index === 0} onClick={() => position.go(-1)} className={cn(iconButton, "absolute left-4 top-1/2 h-11 w-11 -translate-y-1/2 rounded-full", zoom.zoomed && "bg-popover/80")}>
                   <ChevronLeft className="h-5 w-5" />
                 </button>
-                <button type="button" aria-label="Next image" disabled={position.index === position.count - 1} onClick={() => position.go(1)} className={cn(iconButton, "absolute right-4 top-1/2 h-11 w-11 -translate-y-1/2 rounded-full")}>
+                <button type="button" aria-label="Next image" disabled={position.index === position.count - 1} onClick={() => position.go(1)} className={cn(iconButton, "absolute right-4 top-1/2 h-11 w-11 -translate-y-1/2 rounded-full", zoom.zoomed && "bg-popover/80")}>
                   <ChevronRight className="h-5 w-5" />
                 </button>
               </>

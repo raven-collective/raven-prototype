@@ -332,6 +332,10 @@ reading column, the composer at the bottom.
 - The time is inside every bubble (`lib/chat/timePlacement.ts`): a float at the end of the
   last line, which takes a line of its own only when it does not fit. Its side follows the
   line's direction, worked out from the words. Over a picture it stands on a scrim.
+- A picture opens in the full-window viewer (`components/ui/image-viewer.tsx`), which profile
+  and space pictures share. A click on it zooms there and back, the wheel and a pinch zoom at
+  the pointer, and a drag moves it (`useImageZoom.ts`, sums in `lib/imageZoom.ts`). A click
+  anywhere else closes it, so what is drawn there must be no larger than it looks.
 - Status is one drawing beside the time (`Tick`): a clock (sending), one tick (sent), two
   ticks (read) move into each other; an alert with "Not sent" and **Send again** /
   **Discard**. A message being sent is drawn by the same `MessageRow` as a sent one, with

@@ -1,21 +1,25 @@
 //! Bounded native-video presentation for the WebView.
 //!
-//! Frames never cross Tauri's JSON/event bridge. Rust encodes at most one pending JPEG per
-//! visible stream and exposes it through a loopback-only multipart stream. The WebView owns
-//! only an `<img>` presentation surface; LiveKit, decoding, backpressure, and frame lifetime
-//! remain native.
+//! Frames never cross Tauri's JSON/event bridge. A loopback-only server holds the newest
+//! frame for each picture on the page. Raw frames go over a WebSocket, one for each time the
+//! page asks, so a page that draws slowly or not at all gets fewer of them and never falls
+//! behind. The fallback is a multipart stream of JPEGs for an `<img>`. LiveKit, decoding,
+//! backpressure, and frame lifetime remain native.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use mozjpeg::{ColorSpace, CompInfoExt, Compress};
 use serde::Serialize;
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+use tokio_tungstenite::tungstenite::protocol::{Role, WebSocket, WebSocketConfig};
+use tokio_tungstenite::tungstenite::{self, Bytes, Message};
 use uuid::Uuid;
 
 use crate::video::convert::{resize_i420_filtered_reusing, I420Frame};
@@ -23,7 +27,7 @@ use crate::video::domain::{VideoPresentationSettings, VideoTrackSource};
 use crate::video::pacing::{FramePacer, DISPLAY_TOLERANCE};
 
 const BOUNDARY: &str = "ravenframe";
-type EncodedFrame = Arc<Vec<u8>>;
+type EncodedFrame = Bytes;
 type StreamSubscribers = HashMap<Uuid, Subscriber>;
 
 /// The box a picture is drawn in, in device pixels.
@@ -39,14 +43,71 @@ pub enum ViewBox {
     },
 }
 
+/// The newest frame one picture has not taken yet. An older one it missed is dropped, so a
+/// slow page sees fewer frames and the last one always reaches it.
+#[derive(Default)]
+struct Mailbox {
+    slot: Mutex<Slot>,
+    filled: Condvar,
+}
+
+#[derive(Default)]
+struct Slot {
+    frame: Option<EncodedFrame>,
+    /// The stream ended; nothing more will come.
+    closed: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Waited {
+    Frame(EncodedFrame),
+    Nothing,
+    Closed,
+}
+
+impl Mailbox {
+    /// Returns whether the previous frame had been taken.
+    fn put(&self, frame: EncodedFrame) -> bool {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let taken = slot.frame.replace(frame).is_none();
+        self.filled.notify_one();
+        taken
+    }
+
+    fn close(&self) {
+        let mut slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.closed = true;
+        self.filled.notify_one();
+    }
+
+    fn take(&self, timeout: Duration) -> Waited {
+        let slot = self.slot.lock().unwrap_or_else(PoisonError::into_inner);
+        let (mut slot, _) = self
+            .filled
+            .wait_timeout_while(slot, timeout, |slot| slot.frame.is_none() && !slot.closed)
+            .unwrap_or_else(PoisonError::into_inner);
+        match slot.frame.take() {
+            _ if slot.closed => Waited::Closed,
+            Some(frame) => Waited::Frame(frame),
+            None => Waited::Nothing,
+        }
+    }
+}
+
 struct Subscriber {
     format: FrameFormat,
-    sender: SyncSender<EncodedFrame>,
+    mailbox: Arc<Mailbox>,
     /// Id the page gave this picture, to report its size with later.
     view: String,
     /// Label of the window it is in.
     window: String,
     shown: ViewBox,
+}
+
+impl Drop for Subscriber {
+    fn drop(&mut self) {
+        self.mailbox.close();
+    }
 }
 
 /// The `view`, `win`, `w`, `h` and `fit` query parameters of a stream URL. All optional.
@@ -99,8 +160,8 @@ fn view_box(width: u32, height: u32, cover: bool) -> ViewBox {
     }
 }
 
-/// What a viewer connection wants: raw I420 frames (`.i420`, drawn by WebGL) or JPEG parts
-/// (`.mjpg`, the `<img>` fallback).
+/// What a viewer connection wants: raw I420 frames (`.i420` over a WebSocket, drawn by
+/// WebGL) or JPEG parts (`.mjpg`, the `<img>` fallback).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameFormat {
     Raw,
@@ -148,7 +209,7 @@ impl std::fmt::Debug for VideoFrameHub {
 
 impl VideoFrameHub {
     #[cfg(test)]
-    fn subscribe(&self, stream_id: &str, format: FrameFormat) -> (Uuid, Receiver<EncodedFrame>) {
+    fn subscribe(&self, stream_id: &str, format: FrameFormat) -> (Uuid, Arc<Mailbox>) {
         self.subscribe_view(stream_id, format, ViewQuery::default())
     }
 
@@ -216,8 +277,8 @@ impl VideoFrameHub {
         stream_id: &str,
         format: FrameFormat,
         query: ViewQuery,
-    ) -> (Uuid, Receiver<EncodedFrame>) {
-        let (sender, receiver) = sync_channel(1);
+    ) -> (Uuid, Arc<Mailbox>) {
+        let mailbox = Arc::new(Mailbox::default());
         let subscriber_id = Uuid::new_v4();
         self.subscribers
             .lock()
@@ -228,13 +289,13 @@ impl VideoFrameHub {
                 subscriber_id,
                 Subscriber {
                     format,
-                    sender,
+                    mailbox: Arc::clone(&mailbox),
                     shown: query.shown(),
                     view: query.view,
                     window: query.window,
                 },
             );
-        (subscriber_id, receiver)
+        (subscriber_id, mailbox)
     }
 
     fn unsubscribe(&self, stream_id: &str, subscriber_id: Uuid) {
@@ -266,34 +327,21 @@ impl VideoFrameHub {
             .unwrap_or(false)
     }
 
-    /// Offer a frame to every viewer of a stream that wants this format. Returns how many
-    /// took it; a viewer that still has the previous frame pending skips this one.
+    /// Hand a frame to every viewer of a stream that wants this format. Returns how many were
+    /// ready for it; the others will see it only if nothing newer comes first.
     pub fn publish(&self, stream_id: &str, format: FrameFormat, bytes: Vec<u8>) -> usize {
-        let frame = Arc::new(bytes);
-        let Ok(mut streams) = self.subscribers.lock() else {
+        let frame = EncodedFrame::from(bytes);
+        let Ok(streams) = self.subscribers.lock() else {
             return 0;
         };
-        let Some(subscribers) = streams.get_mut(stream_id) else {
+        let Some(subscribers) = streams.get(stream_id) else {
             return 0;
         };
-        let mut delivered = 0;
-        subscribers.retain(|_, subscriber| {
-            if subscriber.format != format {
-                return true;
-            }
-            match subscriber.sender.try_send(Arc::clone(&frame)) {
-                Ok(()) => {
-                    delivered += 1;
-                    true
-                }
-                Err(TrySendError::Full(_)) => true,
-                Err(TrySendError::Disconnected(_)) => false,
-            }
-        });
-        if subscribers.is_empty() {
-            streams.remove(stream_id);
-        }
-        delivered
+        subscribers
+            .values()
+            .filter(|subscriber| subscriber.format == format)
+            .filter(|subscriber| subscriber.mailbox.put(frame.clone()))
+            .count()
     }
 
     pub fn remove_stream(&self, stream_id: &str) {
@@ -370,15 +418,10 @@ const MAX_CONNECTIONS: usize = 64;
 fn serve_connection(mut stream: TcpStream, token: &str, hub: VideoFrameHub) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
-    let mut request = [0_u8; 4096];
-    let Ok(read) = stream.read(&mut request) else {
+    let Some(request) = read_request(&mut stream) else {
         return;
     };
-    let first_line = String::from_utf8_lossy(&request[..read])
-        .lines()
-        .next()
-        .unwrap_or_default()
-        .to_string();
+    let first_line = request.lines().next().unwrap_or_default();
     let path = first_line.split_whitespace().nth(1).unwrap_or_default();
     let prefix = format!("/{token}/");
     if !first_line.starts_with("GET ") || !path.starts_with(&prefix) {
@@ -405,67 +448,140 @@ fn serve_connection(mut stream: TcpStream, token: &str, hub: VideoFrameHub) {
         return;
     }
 
-    let (subscriber_id, receiver) = hub.subscribe_view(stream_id, format, query);
-    let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
-    if format == FrameFormat::Raw {
-        // Keep about one frame in the kernel so a slow page pushes back to the hub (which
-        // drops) instead of watching stale frames.
-        let _ = socket2::SockRef::from(&stream).set_send_buffer_size(RAW_SEND_BUFFER);
-    }
-    // `fetch` from the app's origin needs CORS; the random token is the access control.
-    let content_type = match format {
-        FrameFormat::Raw => "application/octet-stream".to_string(),
-        FrameFormat::Jpeg => format!("multipart/x-mixed-replace; boundary={BOUNDARY}"),
-    };
-    let headers = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store, no-cache, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n"
-    );
-    if stream.write_all(headers.as_bytes()).is_err() {
-        hub.unsubscribe(stream_id, subscriber_id);
+    let key = websocket_key(&request);
+    if format == FrameFormat::Raw && key.is_none() {
+        let _ = stream.write_all(
+            b"HTTP/1.1 426 Upgrade Required\r\nUpgrade: websocket\r\nConnection: Upgrade, close\r\nContent-Length: 0\r\n\r\n",
+        );
         return;
     }
-    loop {
-        match receiver.recv_timeout(Duration::from_secs(1)) {
-            Ok(frame) => {
-                let written = match format {
-                    FrameFormat::Raw => stream.write_all(&frame).is_ok(),
-                    FrameFormat::Jpeg => {
-                        let part = format!(
-                            "--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
-                            frame.len()
-                        );
-                        stream.write_all(part.as_bytes()).is_ok()
-                            && stream.write_all(&frame).is_ok()
-                            && stream.write_all(b"\r\n").is_ok()
-                    }
-                };
-                if !written || stream.flush().is_err() {
-                    break;
-                }
-            }
-            Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => {
-                let mut probe = [0_u8; 1];
-                match stream.peek(&mut probe) {
-                    Ok(0) => break,
-                    Ok(_) => {}
-                    Err(error)
-                        if matches!(
-                            error.kind(),
-                            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                        ) => {}
-                    Err(_) => break,
-                }
-            }
-        }
+
+    let (subscriber_id, mailbox) = hub.subscribe_view(stream_id, format, query);
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(250)));
+    match (format, key) {
+        (FrameFormat::Raw, Some(key)) => serve_raw(stream, key, &mailbox),
+        _ => serve_jpeg(stream, &mailbox),
     }
     hub.unsubscribe(stream_id, subscriber_id);
 }
 
-/// Socket send buffer for raw streams: about one 720p frame, so at most a frame or two sit
-/// between the hub and the page.
-const RAW_SEND_BUFFER: usize = 1_400_000;
+/// The head of a request, or `None` when it does not come or is too long to be one of ours.
+fn read_request(stream: &mut TcpStream) -> Option<String> {
+    let mut request = [0_u8; 4096];
+    let mut filled = 0;
+    while filled < request.len() {
+        match stream.read(&mut request[filled..]) {
+            Ok(0) | Err(_) => return None,
+            Ok(read) => filled += read,
+        }
+        if request[..filled].windows(4).any(|end| end == b"\r\n\r\n") {
+            return Some(String::from_utf8_lossy(&request[..filled]).into_owned());
+        }
+    }
+    None
+}
+
+/// The `Sec-WebSocket-Key` of a request that asks for a WebSocket.
+fn websocket_key(request: &str) -> Option<&str> {
+    let header = |name: &str| {
+        request
+            .lines()
+            .skip(1)
+            .filter_map(|line| line.split_once(':'))
+            .find(|(key, _)| key.trim().eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.trim())
+    };
+    header("upgrade")
+        .filter(|value| value.eq_ignore_ascii_case("websocket"))
+        .and_then(|_| header("sec-websocket-key"))
+}
+
+/// Raw frames, one for each message from the page. The page asks again once it has drawn, so
+/// at most one frame is on its way. A plain response would not do: WebKit takes in all of a
+/// response as fast as it comes and keeps what the page has not read, without a limit.
+fn serve_raw(mut stream: TcpStream, key: &str, mailbox: &Mailbox) {
+    let headers = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        derive_accept_key(key.as_bytes())
+    );
+    if stream.write_all(headers.as_bytes()).is_err() {
+        return;
+    }
+    let config = WebSocketConfig::default()
+        .read_buffer_size(1024)
+        .max_message_size(Some(1024))
+        .max_frame_size(Some(1024));
+    let mut socket = WebSocket::from_raw_socket(stream, Role::Server, Some(config));
+    let mut asked = false;
+    loop {
+        if !asked {
+            match socket.read() {
+                Ok(Message::Text(_) | Message::Binary(_)) => asked = true,
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(error)) if is_timeout(&error) => {}
+                Err(_) => return,
+            }
+            continue;
+        }
+        match mailbox.take(Duration::from_secs(1)) {
+            Waited::Frame(frame) => {
+                if socket.send(Message::Binary(frame)).is_err() {
+                    return;
+                }
+                asked = false;
+            }
+            // Nothing is being shown: see whether the page is still there.
+            Waited::Nothing => match socket.read() {
+                Ok(_) => {}
+                Err(tungstenite::Error::Io(error)) if is_timeout(&error) => {}
+                Err(_) => return,
+            },
+            Waited::Closed => return,
+        }
+    }
+}
+
+fn is_timeout(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+
+/// JPEG parts for an `<img>`.
+fn serve_jpeg(mut stream: TcpStream, mailbox: &Mailbox) {
+    // A canvas the picture is copied to needs CORS; the random token is the access control.
+    let headers = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary={BOUNDARY}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store, no-cache, must-revalidate\r\nPragma: no-cache\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(headers.as_bytes()).is_err() {
+        return;
+    }
+    loop {
+        match mailbox.take(Duration::from_secs(1)) {
+            Waited::Frame(frame) => {
+                let part = format!(
+                    "--{BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\n\r\n",
+                    frame.len()
+                );
+                let written = stream.write_all(part.as_bytes()).is_ok()
+                    && stream.write_all(&frame).is_ok()
+                    && stream.write_all(b"\r\n").is_ok();
+                if !written || stream.flush().is_err() {
+                    return;
+                }
+            }
+            Waited::Closed => return,
+            Waited::Nothing => match stream.peek(&mut [0_u8; 1]) {
+                Ok(0) => return,
+                Ok(_) => {}
+                Err(error) if is_timeout(&error) => {}
+                Err(_) => return,
+            },
+        }
+    }
+}
 
 pub struct VideoFramePublisher {
     stream_id: String,
@@ -818,6 +934,13 @@ mod tests {
     use super::*;
     use crate::video::domain::VideoPresentationProfile;
 
+    fn pending(mailbox: &Mailbox) -> Option<Vec<u8>> {
+        match mailbox.take(Duration::ZERO) {
+            Waited::Frame(frame) => Some(frame.to_vec()),
+            _ => None,
+        }
+    }
+
     #[test]
     fn a_view_is_known_by_its_url_follows_its_size_and_is_unseen_in_a_hidden_window() {
         let hub = VideoFrameHub::default();
@@ -1144,10 +1267,11 @@ mod tests {
     #[test]
     fn disconnected_or_slow_consumers_never_create_an_unbounded_queue() {
         let hub = VideoFrameHub::default();
-        let (_, receiver) = hub.subscribe("track", FrameFormat::Jpeg);
+        let (_, mailbox) = hub.subscribe("track", FrameFormat::Jpeg);
         hub.publish("track", FrameFormat::Jpeg, vec![1]);
         hub.publish("track", FrameFormat::Jpeg, vec![2]);
-        assert_eq!(&*receiver.recv().unwrap(), &[1]);
+        assert_eq!(pending(&mailbox), Some(vec![2]));
+        assert_eq!(pending(&mailbox), None);
     }
 
     #[test]
@@ -1177,11 +1301,11 @@ mod tests {
         let (_, jpeg) = hub.subscribe("track", FrameFormat::Jpeg);
         assert!(hub.has_subscribers_for("track", FrameFormat::Raw));
         assert_eq!(hub.publish("track", FrameFormat::Raw, vec![7]), 1);
-        assert_eq!(&*raw.try_recv().unwrap(), &[7]);
-        assert!(jpeg.try_recv().is_err());
+        assert_eq!(pending(&raw), Some(vec![7]));
+        assert_eq!(pending(&jpeg), None);
         assert_eq!(hub.publish("track", FrameFormat::Jpeg, vec![9]), 1);
-        assert_eq!(&*jpeg.try_recv().unwrap(), &[9]);
-        assert!(raw.try_recv().is_err());
+        assert_eq!(pending(&jpeg), Some(vec![9]));
+        assert_eq!(pending(&raw), None);
     }
 
     #[test]
@@ -1196,10 +1320,90 @@ mod tests {
     #[test]
     fn slow_raw_consumers_never_queue() {
         let hub = VideoFrameHub::default();
-        let (_, receiver) = hub.subscribe("track", FrameFormat::Raw);
+        let (_, mailbox) = hub.subscribe("track", FrameFormat::Raw);
         assert_eq!(hub.publish("track", FrameFormat::Raw, vec![1]), 1);
         assert_eq!(hub.publish("track", FrameFormat::Raw, vec![2]), 0);
-        assert_eq!(&*receiver.recv().unwrap(), &[1]);
+        // The newest one: a shared screen that stops changing ends on its last picture.
+        assert_eq!(pending(&mailbox), Some(vec![2]));
+        hub.remove_stream("track");
+        assert_eq!(mailbox.take(Duration::ZERO), Waited::Closed);
+    }
+
+    type Page = WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>;
+
+    fn open_page(service: &VideoFrameService, stream_id: &str) -> Page {
+        let url = service.endpoint().base_url.replacen("http", "ws", 1);
+        let (page, _) = tungstenite::connect(format!("{url}/{stream_id}.i420?view=v1&win=main")).unwrap();
+        if let tungstenite::stream::MaybeTlsStream::Plain(stream) = page.get_ref() {
+            stream.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        }
+        page
+    }
+
+    fn next_frame(page: &mut Page) -> Option<Vec<u8>> {
+        match page.read() {
+            Ok(Message::Binary(frame)) => Some(frame.to_vec()),
+            Err(tungstenite::Error::Io(error)) if is_timeout(&error) => None,
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    fn eventually(what: &str, holds: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !holds() {
+            assert!(started.elapsed() < Duration::from_secs(5), "{what}");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn a_page_gets_one_raw_frame_each_time_it_asks_and_always_the_newest() {
+        let service = VideoFrameService::start().unwrap();
+        let hub = service.hub();
+        let mut page = open_page(&service, "track");
+        eventually("the page is a viewer", || hub.has_subscribers("track"));
+
+        // A page that has not asked, like one in a window out of sight, is sent nothing.
+        for frame in 1..=50_u8 {
+            hub.publish("track", FrameFormat::Raw, vec![frame; 3_000_000]);
+        }
+        assert_eq!(next_frame(&mut page), None);
+
+        page.send(Message::text("")).unwrap();
+        assert_eq!(next_frame(&mut page), Some(vec![50; 3_000_000]));
+        hub.publish("track", FrameFormat::Raw, vec![51]);
+        assert_eq!(next_frame(&mut page), None);
+        page.send(Message::text("")).unwrap();
+        assert_eq!(next_frame(&mut page), Some(vec![51]));
+
+        // Asked before there is a frame: it comes when there is one.
+        page.send(Message::text("")).unwrap();
+        assert_eq!(next_frame(&mut page), None);
+        hub.publish("track", FrameFormat::Raw, vec![52]);
+        assert_eq!(next_frame(&mut page), Some(vec![52]));
+
+        page.close(None).unwrap();
+        let _ = page.flush();
+        eventually("a closed page is no viewer", || !hub.has_subscribers("track"));
+    }
+
+    #[test]
+    fn raw_frames_need_a_websocket_and_the_token() {
+        let service = VideoFrameService::start().unwrap();
+        let base = service.endpoint().base_url;
+        let address = base.trim_start_matches("http://").split('/').next().unwrap().to_string();
+        let token = base.rsplit('/').next().unwrap().to_string();
+        let answer = |path: &str| {
+            let mut stream = TcpStream::connect(&address).unwrap();
+            write!(stream, "GET {path} HTTP/1.1\r\nHost: {address}\r\n\r\n").unwrap();
+            let mut text = String::new();
+            let _ = stream.read_to_string(&mut text);
+            text.lines().next().unwrap_or_default().to_string()
+        };
+        assert_eq!(answer(&format!("/{token}/track.i420")), "HTTP/1.1 426 Upgrade Required");
+        assert_eq!(answer("/wrong/track.i420"), "HTTP/1.1 404 Not Found");
+        assert!(tungstenite::connect(format!("ws://{address}/wrong/track.i420")).is_err());
+        assert!(!service.hub().has_subscribers("track"));
     }
 
     #[test]

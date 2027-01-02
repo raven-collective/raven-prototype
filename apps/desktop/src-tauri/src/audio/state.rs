@@ -1981,16 +1981,18 @@ async fn run_blocking<T: Send + 'static>(
         })
 }
 
+/// Looking the speaker up lists every device, which takes a while on Linux, so it runs on a
+/// blocking worker rather than the main thread.
 #[tauri::command]
-pub fn audio_set_output_device(
+pub async fn audio_set_output_device(
     state: State<'_, SharedAudioEngineState>,
     device_id: Option<String>,
 ) -> Result<Option<AudioOutputDevice>, AudioStateError> {
     // The output worker switches devices on its own thread and reports the result through
     // session health, so choosing a speaker never waits on (or interrupts) the session.
-    audio_runtime(&state)?
-        .output
-        .set_device(device_id)
+    let output = Arc::clone(&audio_runtime(&state)?.output);
+    run_blocking(move || output.set_device(device_id))
+        .await?
         .map_err(|message| AudioStateError::MediaPublisherFailed { message })
 }
 
@@ -2127,10 +2129,11 @@ pub fn audio_set_sound_cue_settings(
 }
 
 #[tauri::command]
-pub fn audio_get_selected_output_device(
+pub async fn audio_get_selected_output_device(
     state: State<'_, SharedAudioEngineState>,
 ) -> Result<Option<AudioOutputDevice>, AudioStateError> {
-    Ok(audio_runtime(&state)?.output.selected_device())
+    let output = Arc::clone(&audio_runtime(&state)?.output);
+    run_blocking(move || output.selected_device()).await
 }
 
 #[tauri::command]

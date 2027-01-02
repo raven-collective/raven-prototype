@@ -113,6 +113,11 @@ describe("searching settings", () => {
     expect(titles(searchSettings(index, "color"))).toEqual(["Theme", "Speaking colour", "Custom themes"]);
   });
 
+  test("finds Raven's own pages on the web", () => {
+    expect(titles(searchSettings(index, "github"))).toEqual(["Source code"]);
+    expect(titles(searchSettings(index, "website"))).toEqual(["Website"]);
+  });
+
   test("ignores case, accents and punctuation", () => {
     expect(titles(searchSettings(index, "OPEN SOURCE"))).toEqual(["Open-source licences"]);
     expect(titles(searchSettings(index, "open-source"))).toEqual(["Open-source licences"]);

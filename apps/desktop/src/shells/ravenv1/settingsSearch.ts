@@ -319,6 +319,8 @@ function pages({ labels, mac }: SettingsSearchContext): PageSpec[] {
       page: "about",
       items: [
         { title: "Version", keywords: ["build", "release"] },
+        { title: "Website", keywords: ["web page", "homepage", "site"] },
+        { title: "Source code", keywords: ["github", "repository", "repo"] },
         { title: "Open-source licences", keywords: ["licenses", "license", "third party", "credits", "open source"] },
       ],
     },

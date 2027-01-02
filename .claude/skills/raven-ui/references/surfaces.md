@@ -401,7 +401,8 @@ Archived conversations are folded at the bottom. "New message" and "New group" o
 ### Settings — `shells/ravenv1/UserSettings.tsx`, `views/TreeSettingsView.tsx`
 User settings, grouped: **You** (Profile, Status, Messages, Signed-in devices), **App** (Appearance,
 Audio and video, Hotkeys, Voice overlay, Tray, Notifications), **System** (Server, Updates,
-About). About shows the version and one row, Open-source licences, which opens
+About). About shows the version, Website and Source code (each opens in the browser, with its
+address shown), and Open-source licences, which opens
 `views/LicencesView.tsx` as a view in the main panel (kind `licences`, with Done): the
 projects Raven is built on, grouped by licence, each licence text collapsed. It reads
 `src-tauri/THIRD-PARTY-NOTICES.md`, which `scripts/third-party-notices.ts` generates, through a

@@ -5,8 +5,9 @@ import { YourDataSettings } from "./YourDataSettings";
 import { StatusSettings } from "./StatusSettings";
 import { WorkshopSettings } from "./WorkshopSettings";
 import { capabilitiesOf } from "@/lib/permissions";
-import { Bell, Check, Smile, Sticker as StickerIcon, Download, File as FileIcon, Info, Keyboard, ListChecks, MessageSquare, MonitorUp, Palette, PanelBottom, RefreshCw, Server as ServerIcon, ShieldCheck, Ticket, User as UserIcon, Video, Wrench } from "lucide-react";
+import { Bell, Check, Smile, Sticker as StickerIcon, Download, ExternalLink, File as FileIcon, Info, Keyboard, ListChecks, MessageSquare, MonitorUp, Palette, PanelBottom, RefreshCw, Server as ServerIcon, ShieldCheck, Ticket, User as UserIcon, Video, Wrench } from "lucide-react";
 import { ChatSettingsPage } from "@/components/chat/ChatSettings";
+import { openAddress } from "@/components/chat/MessageText";
 import { LibrarySettingsPage } from "@/components/library/LibrarySettings";
 import { FilesSettingsPage } from "@/components/files/FilesSettings";
 import { serverTakesFiles } from "@/lib/files/limits";
@@ -267,6 +268,8 @@ function UserSettingsPage({
         <SettingsPage title="About">
           <SettingsRows>
             <SettingsReadOnlyRow label="Version" value={updater.state?.currentVersion ?? (isDesktopApp ? "…" : RAVEN_CLIENT_VERSION)} />
+            <WebAddressRow label="Website" href="https://raven.bluehour.cloud" />
+            <WebAddressRow label="Source code" href="https://github.com/raven-collective/raven-prototype" />
             {onNavigate ? (
               <SettingsRow
                 label="Open-source licences"
@@ -278,6 +281,22 @@ function UserSettingsPage({
         </SettingsPage>
       );
   }
+}
+
+/** A page on the web. The address is shown, so it is clear where the browser will go. */
+function WebAddressRow({ label, href }: { label: string; href: string }) {
+  return (
+    <SettingsRow
+      label={label}
+      description={<span className="select-text break-all">{href.replace("https://", "")}</span>}
+      control={
+        <Button variant="secondary" aria-label={`Open ${label.toLowerCase()} in your browser`} onClick={() => openAddress(href)}>
+          Open
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+        </Button>
+      }
+    />
+  );
 }
 
 function ProfileSettings({ data }: { data: RavenShellData }) {

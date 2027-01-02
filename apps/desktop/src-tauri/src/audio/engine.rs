@@ -747,6 +747,10 @@ impl ReceivePolicy {
 struct RemoteReceive {
     kinds: AtomicU8,
     watched: Mutex<HashSet<String>>,
+    /// Names of the published tracks known to be a screen share's sound. When a share stops,
+    /// the sharer's metadata drops the track before LiveKit unpublishes it; without this the
+    /// sound would pass for one that everyone hears, and be subscribed just as it ends.
+    share_sounds: Mutex<HashSet<String>>,
 }
 
 impl RemoteReceive {
@@ -757,6 +761,7 @@ impl RemoteReceive {
         let receive = Self {
             kinds: AtomicU8::new(0),
             watched: Mutex::default(),
+            share_sounds: Mutex::default(),
         };
         receive.store(policy);
         receive
@@ -789,6 +794,24 @@ impl RemoteReceive {
         changed
     }
 
+    /// Whether this track is a screen share's sound, by its sharer's metadata now or earlier.
+    fn is_share_sound(&self, metadata: &str, track_name: &str) -> bool {
+        let mut known = self.share_sounds.lock().unwrap();
+        if known.contains(track_name) {
+            return true;
+        }
+        let share_sound = is_screen_share_audio(metadata, track_name);
+        if share_sound {
+            known.insert(track_name.to_string());
+        }
+        share_sound
+    }
+
+    /// The track was unpublished.
+    fn forget_share_sound(&self, track_name: &str) {
+        self.share_sounds.lock().unwrap().remove(track_name);
+    }
+
     /// The kind is received and, for a screen share's sound, its sharer is watched.
     fn hears(&self, source: TrackSource, sharer: &str, screen_share: bool) -> bool {
         self.load().admits(source)
@@ -806,7 +829,7 @@ impl RemoteReceive {
             && self.hears(
                 publication.source(),
                 base_participant_identity(&participant.identity().0),
-                is_screen_share_audio(&participant.metadata(), &publication.name()),
+                self.is_share_sound(&participant.metadata(), &publication.name()),
             )
     }
 }
@@ -1733,6 +1756,20 @@ impl AudioEngine {
                             &local_identity,
                             &receive_remote_audio,
                         );
+                        update_receive_health(
+                            &app,
+                            &shared,
+                            &room,
+                            &readers,
+                            &local_identity,
+                            &receive_remote_audio,
+                            None,
+                        );
+                    }
+                    RoomEvent::TrackUnpublished { publication, .. } => {
+                        receive_remote_audio.forget_share_sound(&publication.name());
+                        // `TrackUnsubscribed` comes while the publication is still listed, and
+                        // not at all if its audio never arrived: count again now it is gone.
                         update_receive_health(
                             &app,
                             &shared,
@@ -3286,6 +3323,26 @@ mod shared_meta_tests {
             satellites: false,
         });
         assert!(!receive.hears(source, "ada", true));
+    }
+
+    #[test]
+    fn a_stopping_share_keeps_its_sound_to_the_people_watching() {
+        let mut shared = published(AudioSourceType::SystemAudio, "Screen audio", None);
+        shared.screen_share = true;
+        let name = format!(
+            "raven-audio-{}",
+            shared.published_track.as_ref().expect("track").track_id
+        );
+        let sharing = encode_shared_meta(shared_track_meta(&[shared])).expect("encode");
+        let stopped = encode_shared_meta(shared_track_meta(&[])).expect("encode");
+
+        let receive = RemoteReceive::new(ReceivePolicy::ALL);
+        assert!(!receive.is_share_sound(&stopped, &name));
+        assert!(receive.is_share_sound(&sharing, &name));
+        // The metadata drops the track while it is still published.
+        assert!(receive.is_share_sound(&stopped, &name));
+        receive.forget_share_sound(&name);
+        assert!(!receive.is_share_sound(&stopped, &name));
     }
 
     #[test]

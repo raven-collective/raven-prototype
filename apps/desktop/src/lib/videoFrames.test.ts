@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   acquireVideoContext,
-  ExactReader,
   liveVideoContexts,
   MAX_VIDEO_CONTEXTS,
+  parseFrame,
   parseFrameHeader,
   rawStreamUrl,
   releaseVideoContext,
@@ -44,13 +44,13 @@ describe("raw video frames", () => {
     expect(parseFrameHeader(new Uint8Array(8))).toBeNull();
   });
 
-  test("swaps only the stream suffix", () => {
-    expect(rawStreamUrl("http://127.0.0.1:1/tok/abc-1.mjpg")).toBe("http://127.0.0.1:1/tok/abc-1.i420");
+  test("raw frames come over a WebSocket at the same address", () => {
+    expect(rawStreamUrl("http://127.0.0.1:1/tok/abc-1.mjpg")).toBe("ws://127.0.0.1:1/tok/abc-1.i420");
   });
 
   test("a view's box travels in the stream URL", () => {
-    const url = streamUrlForView("http://127.0.0.1:1/tok/abc-1.i420", { id: "v3", window: "main", width: 208, height: 208, cover: true });
-    expect(url).toBe("http://127.0.0.1:1/tok/abc-1.i420?view=v3&win=main&w=208&h=208&fit=cover");
+    const url = streamUrlForView("ws://127.0.0.1:1/tok/abc-1.i420", { id: "v3", window: "main", width: 208, height: 208, cover: true });
+    expect(url).toBe("ws://127.0.0.1:1/tok/abc-1.i420?view=v3&win=main&w=208&h=208&fit=cover");
     expect(rawStreamUrl(url.replace(".i420", ".mjpg"))).toBe(url);
   });
 
@@ -64,20 +64,12 @@ describe("raw video frames", () => {
     expect(liveVideoContexts()).toBe(start);
   });
 
-  test("reads exact lengths across chunk boundaries", async () => {
-    const chunks = [Uint8Array.of(1, 2, 3), Uint8Array.of(4), Uint8Array.of(5, 6, 7, 8)];
-    const reader = new ExactReader({
-      read: async () => {
-        const value = chunks.shift();
-        return value ? { done: false, value } : { done: true };
-      },
-    });
-    const first = new Uint8Array(5);
-    await reader.readInto(first);
-    expect([...first]).toEqual([1, 2, 3, 4, 5]);
-    const second = new Uint8Array(3);
-    await reader.readInto(second);
-    expect([...second]).toEqual([6, 7, 8]);
-    await expect(reader.readInto(new Uint8Array(1))).rejects.toThrow();
+  test("takes a whole frame from one message, and nothing else", () => {
+    const message = new Uint8Array(16 + 12);
+    message.set(header(4, 2));
+    message.set([1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3], 16);
+    expect(parseFrame(message.buffer)).toEqual({ width: 4, height: 2, planes: Uint8Array.of(1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3, 3) });
+    expect(parseFrame(message.slice(0, 27).buffer)).toBeNull();
+    expect(parseFrame("")).toBeNull();
   });
 });

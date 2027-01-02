@@ -1,6 +1,6 @@
 // Helpers for the raw I420 video path (`.i420` frames from the native frame server,
-// drawn by `components/media/VideoSurface.tsx`). Wire format: a 16-byte little-endian
-// header (`RVF1`, width u32, height u32, payload length u32), then tight Y, U and V planes.
+// drawn by `components/media/VideoSurface.tsx`). Each WebSocket message is one frame, sent
+// when the page asks for it. Wire format: a 16-byte little-endian header (`RVF1`, width u32, height u32, payload length u32), then tight Y, U and V planes.
 
 export const RAW_HEADER_BYTES = 16;
 
@@ -14,8 +14,9 @@ export function chromaSize(lumaSize: number): number {
 
 export type RawFrameHeader = { width: number; height: number; payload: number };
 
+/** The WebSocket that hands out raw frames of the stream at `mjpegUrl`. */
 export function rawStreamUrl(mjpegUrl: string): string {
-  return mjpegUrl.replace(/\.mjpg(?=$|[?#])/, ".i420");
+  return mjpegUrl.replace(/^http/, "ws").replace(/\.mjpg(?=$|[?#])/, ".i420");
 }
 
 /** Where a picture is drawn: its id, its window, and its box in device pixels. */
@@ -33,7 +34,7 @@ export function streamUrlForView(url: string, view: StreamView): string {
   return `${url}${url.includes("?") ? "&" : "?"}${query}`;
 }
 
-/** Parse a frame header; null when it is malformed (wrong magic, odd or empty size, bad length). */
+/** Parse a frame header; null when it is malformed (wrong magic, empty size, bad length). */
 export function parseFrameHeader(bytes: Uint8Array): RawFrameHeader | null {
   if (bytes.length < RAW_HEADER_BYTES) return null;
   if (bytes[0] !== 0x52 || bytes[1] !== 0x56 || bytes[2] !== 0x46 || bytes[3] !== 0x31) return null;
@@ -63,30 +64,11 @@ export function liveVideoContexts(): number {
   return liveContexts;
 }
 
-type ChunkReader = { read(): Promise<{ done: boolean; value?: Uint8Array }> };
-
-/** Reads exact byte counts out of a fetch body, whatever the chunking. */
-export class ExactReader {
-  private chunk: Uint8Array | null = null;
-  private offset = 0;
-
-  constructor(private readonly source: ChunkReader) {}
-
-  /** Fill `target` completely; throws when the stream ends first. */
-  async readInto(target: Uint8Array): Promise<void> {
-    let filled = 0;
-    while (filled < target.length) {
-      if (!this.chunk || this.offset >= this.chunk.length) {
-        const { done, value } = await this.source.read();
-        if (done || !value) throw new Error("video stream ended");
-        this.chunk = value;
-        this.offset = 0;
-        continue;
-      }
-      const take = Math.min(target.length - filled, this.chunk.length - this.offset);
-      target.set(this.chunk.subarray(this.offset, this.offset + take), filled);
-      this.offset += take;
-      filled += take;
-    }
-  }
+/** A whole frame as it arrives: its size and its planes, without copying them. Null when malformed. */
+export function parseFrame(message: unknown): { width: number; height: number; planes: Uint8Array } | null {
+  if (!(message instanceof ArrayBuffer)) return null;
+  const bytes = new Uint8Array(message);
+  const header = parseFrameHeader(bytes);
+  if (!header || bytes.length !== RAW_HEADER_BYTES + header.payload) return null;
+  return { width: header.width, height: header.height, planes: bytes.subarray(RAW_HEADER_BYTES) };
 }

@@ -94,17 +94,22 @@ Frames never cross Tauri's JSON bridge. `stream.rs` runs a tiny HTTP server:
 
 - `VideoFrameService::start()` binds `127.0.0.1:0` and generates a random token.
   `video_get_stream_endpoint` returns `base_url = http://127.0.0.1:<port>/<token>`.
-- Each visible stream has two routes, both with `Access-Control-Allow-Origin: *`:
-  `<streamId>.i420` (`application/octet-stream`: frames of a 16-byte LE header `RVF1`,
-  width, height, payload length, then tight Y, U, V planes; about one frame of socket send
-  buffer so a slow page pushes back) and `<streamId>.mjpg` (`multipart/x-mixed-replace`,
-  boundary `ravenframe`, JPEGs). `components/media/VideoSurface.tsx` fetches `.i420` and
-  draws it with WebGL2 (BT.601 limited range, three R8 textures, one frame per animation
-  frame, so a hidden window stops reading). It falls back to an `<img>` on `.mjpg` when
-  WebGL2 or a context is unavailable, a context is lost, or 12 contexts are live
-  (`lib/videoFrames.ts`).
-- `VideoFrameHub` holds at most one pending frame per subscriber, and each subscriber has a
-  format (raw or JPEG); `publish` goes only to that format and the worker produces only
+- Each visible stream has two routes: `<streamId>.i420`, a WebSocket whose every binary
+  message is one frame (a 16-byte LE header `RVF1`, width, height, payload length, then tight
+  Y, U, V planes), and `<streamId>.mjpg` (`multipart/x-mixed-replace`, boundary
+  `ravenframe`, JPEGs). `components/media/VideoSurface.tsx` draws `.i420` with WebGL2 (BT.601
+  limited range, three R8 textures, one frame per animation frame). It falls back to an
+  `<img>` on `.mjpg` when WebGL2 or a context is unavailable, a context is lost, 12 contexts
+  are live (`lib/videoFrames.ts`), or the WebSocket is refused three times in a row.
+- **The page asks for each raw frame**, by sending any message once it has drawn the last one,
+  so at most one is on its way and a window without animation frames gets none. Do not go back
+  to streaming them in a `fetch` response: WebKit (macOS and Linux) reads a response as fast
+  as it comes and keeps what the page has not read, without a limit. At 1080p30 that is 93 MB/s;
+  a page drawing 15 fps was 6 s behind after 12 s with nothing dropped. WebKitGTK also hands a
+  response to the page 8 KB at a time, a WebSocket message whole. The `.mjpg` fallback still
+  has this fault, with far less data.
+- `VideoFrameHub` keeps the newest frame each subscriber has not taken (`Mailbox`), and each
+  subscriber has a format (raw or JPEG); `publish` goes only to that format and the worker produces only
   formats someone watches (`has_subscribers_for`). `VideoFramePublisher`
   encodes on a worker only when `wants_frame()` says so: the stream has a subscriber,
   the frame-rate budget allows (the same `FramePacer`, with a third of an interval of

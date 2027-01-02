@@ -4,9 +4,7 @@ import { videoCommands } from "@/lib/video";
 import {
   acquireVideoContext,
   chromaSize,
-  ExactReader,
-  parseFrameHeader,
-  RAW_HEADER_BYTES,
+  parseFrame,
   rawStreamUrl,
   releaseVideoContext,
   streamUrlForView,
@@ -48,6 +46,10 @@ void main() {
 }`;
 
 const RETRY_MS = 1000;
+/** A connection on this computer takes milliseconds; one that hangs this long is given up. */
+const CONNECT_MS = 5000;
+/** Attempts in a row that never connect, after which the page uses the JPEG stream. */
+const MAX_REFUSED = 3;
 /** A view that is being resized reports once it holds still this long. */
 const RESIZE_SETTLE_MS = 200;
 
@@ -198,8 +200,8 @@ function createRenderer(canvas: HTMLCanvasElement): Renderer | null {
 
 /**
  * Draws one native video stream. Raw I420 frames go to a WebGL2 canvas; when WebGL2 is not
- * available (or the page is out of contexts, or a context is lost) it shows the MJPEG stream
- * in an `<img>` instead.
+ * available (or the page is out of contexts, a context is lost, or the frames can't be
+ * reached) it shows the MJPEG stream in an `<img>` instead.
  */
 export function VideoSurface({ src, className, onFirstFrame, onFrameSize, onStreamError }: VideoSurfaceProps) {
   const [mode, setMode] = useState<"raw" | "mjpeg">("raw");
@@ -228,7 +230,8 @@ export function VideoSurface({ src, className, onFirstFrame, onFrameSize, onStre
       return;
     }
     let active = true;
-    let abort: AbortController | null = null;
+    let socket: WebSocket | null = null;
+    let refused = 0;
     let retry: number | undefined;
     let shown: { width: number; height: number; planes: Uint8Array } | null = null;
     redrawLast.set(canvas, () => {
@@ -240,51 +243,71 @@ export function VideoSurface({ src, className, onFirstFrame, onFrameSize, onStre
     };
     canvas.addEventListener("webglcontextlost", onLost);
 
-    const run = async () => {
+    const run = () => {
+      let opened = false;
       let size = "";
-      let buffer = new Uint8Array(0);
-      const head = new Uint8Array(RAW_HEADER_BYTES);
-      abort = new AbortController();
+      let connection: WebSocket;
       try {
-        const response = await fetch(urlFor(rawStreamUrl(src)), { signal: abort.signal, cache: "no-store" });
-        if (!response.ok || !response.body) throw new Error("video stream refused");
-        const reader = new ExactReader(response.body.getReader());
-        let first = true;
-        while (active) {
-          await reader.readInto(head);
-          const frame = parseFrameHeader(head);
-          if (!frame) throw new Error("bad video frame");
-          if (buffer.length !== frame.payload) buffer = new Uint8Array(frame.payload);
-          await reader.readInto(buffer);
-          // Not reading while the window is hidden (no animation frames) lets TCP push back,
-          // so the native side drops frames instead of queueing them.
-          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-          if (!active) return;
-          renderer.draw(frame.width, frame.height, buffer);
-          shown = { width: frame.width, height: frame.height, planes: buffer };
+        connection = new WebSocket(urlFor(rawStreamUrl(src)));
+      } catch {
+        setMode("mjpeg");
+        return;
+      }
+      socket = connection;
+      connection.binaryType = "arraybuffer";
+      // WebKit does not always say "close" for a connection it refuses, so this has three callers.
+      const ended = () => {
+        window.clearTimeout(hung);
+        connection.close();
+        if (!active || socket !== connection) return;
+        socket = null;
+        if (!opened && (refused += 1) >= MAX_REFUSED) {
+          setMode("mjpeg");
+          return;
+        }
+        callbacks.current.onStreamError?.();
+        retry = window.setTimeout(run, RETRY_MS);
+      };
+      const hung = window.setTimeout(ended, CONNECT_MS);
+      connection.onopen = () => {
+        window.clearTimeout(hung);
+        opened = true;
+        refused = 0;
+        connection.send("");
+      };
+      connection.onmessage = (event) => {
+        const frame = parseFrame(event.data);
+        if (!frame) {
+          ended();
+          return;
+        }
+        // The next frame is asked for only once this one is drawn. A slow page, or one in a
+        // window out of sight (no animation frames), then gets fewer frames from the native
+        // side and never a queue of old ones.
+        requestAnimationFrame(() => {
+          if (!active || socket !== connection) return;
+          renderer.draw(frame.width, frame.height, frame.planes);
+          if (connection.readyState === WebSocket.OPEN) connection.send("");
+          shown = frame;
+          const first = !size;
           const next = `${frame.width}x${frame.height}`;
           if (next !== size) {
             size = next;
             callbacks.current.onFrameSize?.(frame.width, frame.height);
           }
-          if (first) {
-            first = false;
-            callbacks.current.onFirstFrame?.();
-          }
-        }
-      } catch {
-        if (!active) return;
-        callbacks.current.onStreamError?.();
-        retry = window.setTimeout(() => void run(), RETRY_MS);
-      }
+          if (first) callbacks.current.onFirstFrame?.();
+        });
+      };
+      connection.onclose = ended;
+      connection.onerror = ended;
     };
-    void run();
+    run();
 
     return () => {
       active = false;
       window.clearTimeout(retry);
       redrawLast.delete(canvas);
-      abort?.abort();
+      socket?.close();
       canvas.removeEventListener("webglcontextlost", onLost);
       renderer.dispose();
       releaseVideoContext();

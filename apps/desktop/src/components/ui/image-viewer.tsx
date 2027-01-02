@@ -11,7 +11,8 @@ const iconButton = "flex h-9 w-9 items-center justify-center rounded-control tex
 
 /**
  * An image, large, over the whole window, with save and copy. Arrows move between images
- * when there are several; Escape closes and returns focus to whatever opened it.
+ * when there are several; Escape, or a click anywhere but the image and the buttons, closes
+ * and returns focus to whatever opened it.
  */
 export function ImageViewerFrame({
   alt,
@@ -78,11 +79,12 @@ export function ImageViewerFrame({
           className="ravenv1-scope fixed inset-0 z-50 flex animate-fade-in flex-col outline-none"
         >
           <DialogPrimitive.Title className="sr-only">{alt}</DialogPrimitive.Title>
-          <div className="flex h-14 shrink-0 items-center justify-between gap-3 px-4">
+          <div className="flex h-14 shrink-0 items-center justify-between gap-3 px-4" onClick={onClose}>
             <p className="min-w-0 truncate text-small text-muted-foreground">
               {position ? <span className="tabular-nums">{position.index + 1} of {position.count}</span> : null}
             </p>
-            <div className="flex items-center gap-1">
+            {/* A click that just misses one of these should not close. */}
+            <div className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
               <Tooltip label="Save image…">
                 <button type="button" aria-label="Save image…" onClick={save} className={iconButton}>
                   <Download className="h-4 w-4" />
@@ -101,9 +103,9 @@ export function ImageViewerFrame({
             </div>
           </div>
           <div
-            className="relative flex min-h-0 flex-1 items-center justify-center px-16 pb-10"
+            className="relative flex min-h-0 flex-1 items-center justify-center px-16 pb-10 [container-type:size]"
             onClick={(event) => {
-              // A click on the dark area around the image closes, as on the backdrop.
+              // Only the dark area itself: what is drawn in it must be no larger than it looks.
               if (event.target === event.currentTarget) onClose();
             }}
           >

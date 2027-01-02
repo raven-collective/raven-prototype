@@ -92,7 +92,8 @@ export function LibraryMedia({
       ref={ref}
       role="img"
       aria-label={label}
-      style={{ width, height }}
+      // On a phone a bubble can be narrower than the GIF, which then shrinks and keeps its shape.
+      style={{ width, maxWidth: "100%", aspectRatio: `${width} / ${height}` }}
       onPointerEnter={own ? () => scope.budget.setActive(id, true) : undefined}
       onPointerLeave={own ? () => scope.budget.setActive(id, false) : undefined}
       className={cn("relative shrink-0 overflow-hidden", media.kind === "gif" && "rounded-card bg-secondary", className)}

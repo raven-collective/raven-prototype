@@ -329,7 +329,7 @@ function PickerBody({ conversationId, userId, inSpace, replyToMessageId, onPick,
 
   return (
     <div
-      className={cn("flex flex-col", expanded ? "h-full w-full" : "h-[520px] w-[480px]")}
+      className={cn("flex flex-col", expanded ? "h-full w-full" : "h-[min(520px,var(--radix-popover-content-available-height,520px))] w-[min(480px,calc(100vw-1rem))]")}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();

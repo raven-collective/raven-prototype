@@ -89,7 +89,7 @@ export function ComposerLibraryButton({
       const area = pane.getBoundingClientRect();
       const own = button.getBoundingClientRect();
       // Aligned to the button's end, then shifted so the right edge meets the pane's inset.
-      setExpanded({ width: Math.max(480, area.width - 24), height: Math.max(520, own.top - area.top - 16), offset: own.right - (area.right - 12) });
+      setExpanded({ width: Math.min(window.innerWidth - 16, Math.max(480, area.width - 24)), height: Math.max(520, own.top - area.top - 16), offset: own.right - (area.right - 12) });
     };
     measure();
     window.addEventListener("resize", measure);

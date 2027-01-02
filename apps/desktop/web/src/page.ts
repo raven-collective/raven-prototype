@@ -1,7 +1,8 @@
 // What a browser page needs that the desktop window and the Android app have by themselves.
 
-import { isAppleMobile } from "@/lib/platform";
+import { isAppleMobile, isInstalled } from "@/lib/platform";
 import { requestOpen } from "@/mobileNative/openRequests";
+import { appHeight } from "./appHeight";
 import { inCall } from "./native/callHost";
 
 const LONG_PRESS_MS = 450;
@@ -40,21 +41,39 @@ function longPressMenus() {
   }, { passive: false });
 }
 
-/** iPhone lays its keyboard over the page. Raven takes the height that is left. */
-function fitAboveKeyboard() {
+/** Keeps Raven as tall as what can be seen: the whole screen, or what the keyboard leaves of it. */
+function fitToScreen() {
   const viewport = window.visualViewport;
   if (!viewport) return;
+  // `env()` can't be read from a script, so an element takes its height.
+  const inset = document.createElement("div");
+  inset.style.cssText = "position:fixed;top:0;width:1px;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none";
+  document.body.append(inset);
   const fit = () => {
     // Zoomed in by hand: the page keeps its size.
     if (viewport.scale > 1.01) return;
     const keyboard = window.innerHeight - viewport.height > 120;
     const root = document.documentElement;
-    if (keyboard) root.style.setProperty("--app-height", `${viewport.height}px`);
-    else root.style.removeProperty("--app-height");
+    const height = appHeight({
+      installed: isInstalled(),
+      keyboard,
+      visibleHeight: viewport.height,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      screenWidth: window.screen.width,
+      screenHeight: window.screen.height,
+      topInset: inset.offsetHeight,
+    });
+    if (height === null) root.style.removeProperty("--app-height");
+    else root.style.setProperty("--app-height", `${height}px`);
     if (keyboard && (viewport.offsetTop > 0 || window.scrollY > 0)) window.scrollTo(0, 0);
   };
   viewport.addEventListener("resize", fit);
   viewport.addEventListener("scroll", fit);
+  window.addEventListener("resize", fit);
+  // The inset can arrive after the first layout.
+  new ResizeObserver(fit).observe(inset);
+  fit();
 }
 
 function registerWorker() {
@@ -70,7 +89,7 @@ function registerWorker() {
 export function installPage() {
   if (isAppleMobile) {
     longPressMenus();
-    fitAboveKeyboard();
+    fitToScreen();
   }
   registerWorker();
   window.addEventListener("beforeunload", (event) => {

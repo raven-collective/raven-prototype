@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 import { Clock, Coffee, Flag, Heart, Leaf, Lightbulb, Plane, Search, Smile, Trophy } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
 import { blockKey, emojiBlocks, FILL_AFTER_MS, FILL_EVERY_MS, FIRST_BLOCKS } from "@/lib/emoji/blocks";
@@ -25,6 +26,8 @@ const hands = ["✋", "✋🏻", "✋🏼", "✋🏽", "✋🏾", "✋🏿"];
 /** A reusable picker; its caller owns the floating surface and dismissal. */
 export function EmojiPicker({ onPick, autoFocus = false }: { onPick: (emoji: string) => void; autoFocus?: boolean }) {
   const [data, setData] = useState<EmojiData>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [tone, updateTone] = useState(skinTone);
   const [tonesOpen, setTonesOpen] = useState(false);
@@ -42,10 +45,11 @@ export function EmojiPicker({ onPick, autoFocus = false }: { onPick: (emoji: str
   const draw = useCallback((keys: string[]) => setDrawn((current) => keys.every((key) => current.has(key)) ? current : new Set([...current, ...keys])), []);
   useEffect(() => {
     let alive = true;
-    void loadEmoji().then((value) => { if (alive) setData(value); });
-    if (autoFocus) input.current?.focus();
+    setFailed(false);
+    loadEmoji().then((value) => { if (alive) setData(value); }, () => { if (alive) setFailed(true); });
     return () => { alive = false; };
-  }, [autoFocus]);
+  }, [attempt]);
+  useEffect(() => { if (autoFocus) input.current?.focus(); }, [autoFocus]);
   useEffect(() => {
     const root = grid.current;
     if (!root || typeof IntersectionObserver === "undefined") return;
@@ -158,7 +162,13 @@ export function EmojiPicker({ onPick, autoFocus = false }: { onPick: (emoji: str
         const visible = passed[passed.length - 1] ?? all[0];
         if (visible?.dataset.section) setCurrent(visible.dataset.section);
       }}>
-        {sections.map((section, sectionIndex) => <section key={section.name} data-section={section.name}>
+        {data ? null : failed ? (
+          <div role="alert" className="flex flex-col items-center gap-3 px-4 py-10 text-center text-small text-muted-foreground">
+            <p>Couldn’t load the emoji. Check your connection.</p>
+            <Button variant="secondary" onClick={() => { setAttempt((value) => value + 1); input.current?.focus(); }}>Try again</Button>
+          </div>
+        ) : <p className="py-10 text-center text-small text-muted-foreground">Loading…</p>}
+        {(data ? sections : []).map((section, sectionIndex) => <section key={section.name} data-section={section.name}>
           {section.name !== "Search" ? <h3 className="sticky top-0 z-10 bg-popover pb-1 pt-2 text-caption font-medium text-muted-foreground">{section.name}</h3> : null}
           {blocks[sectionIndex].map((block) => {
             const shown = isDrawn(block.key);

@@ -12,13 +12,14 @@ function FullImage({ conversationId, attachment, alt }: { conversationId: string
   const { url, failed, gone, retry } = useCachedUrl(serverKey(attachment.id, full), () => getAttachmentUrl(conversationId, attachment.id, full), true);
   const [loaded, setLoaded] = useState(false);
   const stand = mediaCache.peek(serverKey(attachment.id, small)) ?? placeholderUrl(attachment.placeholder);
-  const aspect = attachment.width && attachment.height ? `${attachment.width} / ${attachment.height}` : undefined;
+  const { width, height } = attachment;
   if (gone) return <p className="text-small text-muted-foreground">This image is no longer available.</p>;
   return (
-    // Sized like the image would be, fitted to the window, so the stand-in and the image line up.
+    // Exactly the image's own shape, fitted to the viewer: the stand-in and the image line up,
+    // and a click beside a tall image lands on the dark area, which closes the viewer.
     <div
       className="relative max-h-full max-w-full"
-      style={{ aspectRatio: aspect, width: attachment.width ? `min(${attachment.width}px, 100%)` : undefined, maxHeight: "100%" }}
+      style={width && height ? { aspectRatio: `${width} / ${height}`, width: `min(${width}px, 100cqw, 100cqh * ${width / height})` } : undefined}
     >
       {stand && !loaded ? <img src={stand} alt="" aria-hidden className="absolute inset-0 h-full w-full object-contain" /> : null}
       {url ? <img src={url} alt={alt} draggable={false} onLoad={() => setLoaded(true)} className="relative h-full w-full object-contain" /> : null}
